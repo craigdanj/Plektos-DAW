@@ -41,12 +41,17 @@ pub struct FxHandle {
 pub enum FxProc {
     Soniclaw(Box<AutomatedEffect>),
     Eq(Box<Eq>),
+    /// A CLAP/VST3 effect (built by the controller's plug-in host).
+    Native(Box<dyn AudioProcessor>),
 }
 
 pub struct FxUnit {
     pub id: u64,
     pub enabled: Arc<AtomicBool>,
     pub proc: FxProc,
+    /// Processing delay in frames, also while bypassed (the plug-in keeps running).
+    pub latency: usize,
+    bypass: Option<Box<Bypass>>,
 }
 
 pub type Chain = Vec<FxUnit>;
@@ -85,6 +90,8 @@ impl FxUnit {
                         id,
                         enabled: enabled.clone(),
                         proc: FxProc::Soniclaw(Box::new(fx)),
+                        latency: 0,
+                        bypass: None,
                     },
                     FxHandle {
                         kind,
@@ -104,6 +111,8 @@ impl FxUnit {
                         id,
                         enabled: enabled.clone(),
                         proc: FxProc::Eq(Box::new(eq)),
+                        latency: 0,
+                        bypass: None,
                     },
                     FxHandle {
                         kind,
@@ -115,11 +124,66 @@ impl FxUnit {
         }
     }
 
-    pub fn process(&mut self, buf: &mut [f32]) {
+    /// Wrap a running plug-in processor as an insert.
+    pub fn native(
+        id: u64,
+        proc: Box<dyn AudioProcessor>,
+        latency: usize,
+        handle: Option<&FxHandle>,
+    ) -> (FxUnit, FxHandle) {
+        let enabled = handle.map_or_else(|| Arc::new(AtomicBool::new(true)), |h| h.enabled.clone());
+        (
+            FxUnit {
+                id,
+                enabled: enabled.clone(),
+                proc: FxProc::Native(proc),
+                latency,
+                bypass: (latency > 0).then(|| Box::new(Bypass::new(latency))),
+            },
+            FxHandle {
+                kind: FxKind::Plugin,
+                enabled,
+                params: FxParams::Block(Arc::new(ParamBlock::new(&[]))),
+            },
+        )
+    }
+
+    pub fn process(&mut self, buf: &mut [f32], transport: Transport) {
         if !self.enabled.load(Ordering::Relaxed) {
+            // a bypassed plug-in keeps running (its tail and state stay intact) and
+            // its output is replaced by the input delayed by the plug-in's latency,
+            // so switching it off doesn't shift the track in time
+            if let (FxProc::Native(p), Some(b)) = (&mut self.proc, self.bypass.as_mut()) {
+                let n = buf.len();
+                b.wet[..n].copy_from_slice(buf);
+                if let Ok(mut ab) = AudioBuffer::new(&mut b.wet[..n], 2) {
+                    p.process(
+                        &mut ab,
+                        &ProcessContext {
+                            events: &[],
+                            transport,
+                        },
+                    );
+                }
+                b.delay(buf);
+            }
             return;
         }
+        if let Some(b) = self.bypass.as_mut() {
+            b.push(buf);
+        }
         match &mut self.proc {
+            FxProc::Native(p) => {
+                if let Ok(mut b) = AudioBuffer::new(buf, 2) {
+                    p.process(
+                        &mut b,
+                        &ProcessContext {
+                            events: &[],
+                            transport,
+                        },
+                    );
+                }
+            }
             FxProc::Soniclaw(fx) => {
                 if let Ok(mut b) = AudioBuffer::new(buf, 2) {
                     let ctx = ProcessContext {
@@ -135,9 +199,45 @@ impl FxUnit {
 }
 
 /// Process a stereo interleaved buffer through a chain.
-pub fn run_chain(chain: &mut Chain, buf: &mut [f32]) {
+pub fn run_chain(chain: &mut Chain, buf: &mut [f32], transport: Transport) {
     for u in chain.iter_mut() {
-        u.process(buf);
+        u.process(buf, transport);
+    }
+}
+
+/// Total processing delay of a chain in frames.
+pub fn chain_latency(chain: &Chain) -> usize {
+    chain.iter().map(|u| u.latency).sum()
+}
+
+/// Dry signal delayed by a plug-in's latency, for bypass.
+pub struct Bypass {
+    line: Vec<f32>,
+    pos: usize,
+    wet: Vec<f32>,
+}
+
+impl Bypass {
+    fn new(latency: usize) -> Self {
+        Self {
+            line: vec![0.0; latency * 2],
+            pos: 0,
+            wet: vec![0.0; super::MAX_BLOCK * 2],
+        }
+    }
+    /// Record input while the plug-in is active.
+    fn push(&mut self, buf: &[f32]) {
+        for x in buf {
+            self.line[self.pos] = *x;
+            self.pos = (self.pos + 1) % self.line.len();
+        }
+    }
+    /// Replace `buf` with itself delayed.
+    fn delay(&mut self, buf: &mut [f32]) {
+        for x in buf.iter_mut() {
+            std::mem::swap(x, &mut self.line[self.pos]);
+            self.pos = (self.pos + 1) % self.line.len();
+        }
     }
 }
 

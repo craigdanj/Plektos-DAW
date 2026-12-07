@@ -5,6 +5,10 @@ use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
+    // plug-in scans run this executable as a supervised child
+    if cadence::plugins::scan_child(&args) {
+        return Ok(());
+    }
     let arg = |k: &str| {
         args.iter()
             .position(|a| a == k)

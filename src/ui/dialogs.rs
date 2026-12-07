@@ -322,7 +322,9 @@ impl App {
         let depth = [BitDepth::Int16, BitDepth::Int24, BitDepth::Float32][self.export.depth.min(2)];
         let rate = self.export.rate;
         let (start, end) = self.export_range();
-        let project = self.project.clone();
+        let mut project = self.project.clone();
+        // the bounce loads its own copies of the plug-ins, with their current state
+        project.plugin_states = self.ctrl.snapshot_plugins(&self.project);
         let base = self.pool.base.clone();
         let progress = Arc::new(AtomicU32::new(0));
         let result = Arc::new(Mutex::new(None));

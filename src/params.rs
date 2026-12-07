@@ -124,6 +124,8 @@ pub enum FxKind {
     Width,
     Transient,
     Limiter,
+    /// A CLAP/VST3 effect (see `Insert::plugin`).
+    Plugin,
 }
 
 impl FxKind {
@@ -161,12 +163,13 @@ impl FxKind {
             FxKind::Width => "Stereo Width",
             FxKind::Transient => "Transient Shaper",
             FxKind::Limiter => "Limiter",
+            FxKind::Plugin => "Plug-in",
         }
     }
     /// The Soniclaw effect behind this insert (None = Cadence's own EQ).
     pub fn soniclaw(self) -> Option<EffectKind> {
         Some(match self {
-            FxKind::Eq => return None,
+            FxKind::Eq | FxKind::Plugin => return None,
             FxKind::Compressor => EffectKind::Compressor,
             FxKind::Gate => EffectKind::Gate,
             FxKind::Drive => EffectKind::Drive,
@@ -195,6 +198,9 @@ impl FxKind {
         self.specs().iter().map(|s| s.default).collect()
     }
     fn build_specs(self) -> Vec<ParamSpec> {
+        if self == FxKind::Plugin {
+            return Vec::new();
+        }
         match self.soniclaw() {
             None => eq_specs(),
             Some(kind) => {
@@ -300,6 +306,8 @@ pub enum InstrumentKind {
     Synth,
     Drums,
     Sampler,
+    /// A CLAP/VST3 instrument (see `Instrument::plugin`).
+    Plugin,
 }
 
 pub const WAVES: &[&str] = &["Saw", "Square", "Sine", "Triangle"];
@@ -323,6 +331,7 @@ impl InstrumentKind {
             InstrumentKind::Synth => "Poly Synth",
             InstrumentKind::Drums => "Drum Machine",
             InstrumentKind::Sampler => "Sampler",
+            InstrumentKind::Plugin => "Plug-in",
         }
     }
     pub fn specs(self) -> &'static [ParamSpec] {
@@ -348,7 +357,7 @@ impl InstrumentKind {
     }
     fn build_specs(self) -> Vec<ParamSpec> {
         match self {
-            InstrumentKind::None => Vec::new(),
+            InstrumentKind::None | InstrumentKind::Plugin => Vec::new(),
             InstrumentKind::Synth => vec![
                 ParamSpec::new("osc1", "Osc 1", 0.0, 3.0, 0.0, "").control(Control::Choice(WAVES)),
                 ParamSpec::new("osc2", "Osc 2", 0.0, 3.0, 0.0, "").control(Control::Choice(WAVES)),

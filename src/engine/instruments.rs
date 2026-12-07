@@ -22,6 +22,8 @@ pub enum Instrument {
     Synth(Box<Synth>),
     Drums(Box<Drums>),
     Sampler(Box<SamplerInst>),
+    /// A CLAP/VST3 instrument (built by the controller's plug-in host).
+    Native(Box<dyn AudioProcessor>),
 }
 
 impl Instrument {
@@ -33,7 +35,7 @@ impl Instrument {
         sr: f32,
     ) -> Self {
         match kind {
-            InstrumentKind::None => Instrument::None,
+            InstrumentKind::None | InstrumentKind::Plugin => Instrument::None,
             InstrumentKind::Synth => Instrument::Synth(Box::new(Synth::new(params, sr))),
             InstrumentKind::Drums => Instrument::Drums(Box::new(Drums::new(params, sr))),
             InstrumentKind::Sampler => match sample {
@@ -52,9 +54,15 @@ impl Instrument {
     }
 
     /// Render `out.len() / 2` stereo frames, replacing `out`.
-    pub fn process(&mut self, out: &mut [f32], events: &[Event]) {
+    pub fn process(&mut self, out: &mut [f32], events: &[Event], transport: Transport) {
         match self {
             Instrument::None => out.fill(0.0),
+            Instrument::Native(p) => {
+                out.fill(0.0);
+                if let Ok(mut buf) = AudioBuffer::new(out, 2) {
+                    p.process(&mut buf, &ProcessContext { events, transport });
+                }
+            }
             Instrument::Synth(s) => s.process(out, events),
             Instrument::Drums(d) => d.process(out, events),
             Instrument::Sampler(s) => {
@@ -83,6 +91,15 @@ impl Instrument {
             Instrument::Synth(s) => s.core.voices.iter_mut().for_each(|v| v.kill()),
             Instrument::Drums(d) => d.core.voices.iter_mut().for_each(|v| v.active = false),
             Instrument::Sampler(s) => s.sampler.reset(),
+            Instrument::Native(p) => p.reset(),
+        }
+    }
+
+    /// Processing delay in frames (plug-ins only).
+    pub fn latency(&self) -> usize {
+        match self {
+            Instrument::Native(p) => p.latency_frames(),
+            _ => 0,
         }
     }
 }

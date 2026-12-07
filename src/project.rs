@@ -6,6 +6,7 @@
 //! atomics every frame.
 
 use crate::params::{FxKind, InstrumentKind};
+use crate::plugins::{PluginRef, PluginStates};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 
@@ -69,6 +70,9 @@ pub struct Instrument {
     /// Sample file for the sampler.
     #[serde(default)]
     pub sample: Option<String>,
+    /// The CLAP/VST3 instrument, for `InstrumentKind::Plugin`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<PluginRef>,
 }
 
 impl Instrument {
@@ -77,6 +81,15 @@ impl Instrument {
             kind,
             params: kind.defaults(),
             sample: None,
+            plugin: None,
+        }
+    }
+    pub fn plugin(r: PluginRef) -> Self {
+        Self {
+            kind: InstrumentKind::Plugin,
+            params: Vec::new(),
+            sample: None,
+            plugin: Some(r),
         }
     }
 }
@@ -87,6 +100,9 @@ pub struct Insert {
     pub kind: FxKind,
     pub enabled: bool,
     pub params: Vec<f32>,
+    /// The CLAP/VST3 effect, for `FxKind::Plugin`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<PluginRef>,
 }
 
 impl Insert {
@@ -96,6 +112,23 @@ impl Insert {
             kind,
             enabled: true,
             params: kind.defaults(),
+            plugin: None,
+        }
+    }
+    pub fn plugin(id: u64, r: PluginRef) -> Self {
+        Self {
+            id,
+            kind: FxKind::Plugin,
+            enabled: true,
+            params: Vec::new(),
+            plugin: Some(r),
+        }
+    }
+    /// Display name.
+    pub fn name(&self) -> String {
+        match &self.plugin {
+            Some(p) => p.name.clone(),
+            None => self.kind.name().to_string(),
         }
     }
 }
@@ -265,6 +298,13 @@ pub struct Project {
     #[serde(default)]
     pub markers: Vec<Marker>,
     pub next_id: u64,
+    /// Saved CLAP/VST3 state by slot key (see `plugins::instrument_key`/`insert_key`).
+    #[serde(default, skip_serializing_if = "plugin_states_empty")]
+    pub plugin_states: PluginStates,
+}
+
+fn plugin_states_empty(s: &PluginStates) -> bool {
+    s.0.is_empty()
 }
 
 /// Track colours, cycled for new tracks.
@@ -299,6 +339,7 @@ impl Default for Project {
             },
             markers: Vec::new(),
             next_id: 1,
+            plugin_states: PluginStates::default(),
         };
         let r = p.id();
         let d = p.id();
@@ -424,6 +465,7 @@ impl Project {
             t.kind.hash(&mut h);
             t.instrument.kind.hash(&mut h);
             t.instrument.sample.hash(&mut h);
+            t.instrument.plugin.hash(&mut h);
             if t.instrument.kind == InstrumentKind::Sampler {
                 // the sampler's root note is baked into its voice tuning
                 t.instrument

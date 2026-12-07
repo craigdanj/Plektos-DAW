@@ -17,11 +17,11 @@ pub mod instruments;
 pub mod latency;
 pub mod shared;
 
-use fx::{run_chain, Chain};
+use fx::{chain_latency, run_chain, Chain};
 use instruments::Instrument;
 use shared::{Shared, TrackShared, NO_TRACK};
 use soniclaw::core::{
-    AudioBuffer, AudioProcessor, Error, Event, MidiMessage, ProcessContext, ProcessSpec,
+    AudioBuffer, AudioProcessor, Error, Event, MidiMessage, ProcessContext, ProcessSpec, Transport,
 };
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
@@ -100,6 +100,8 @@ pub struct TrackProc {
     sends: [f32; 2],
     /// False until the first block: start at the target gain rather than ramping from unity.
     primed: bool,
+    /// Feed delaying processors before the next played block (see `render`).
+    preroll: bool,
 }
 
 impl TrackProc {
@@ -117,6 +119,7 @@ impl TrackProc {
             pan: 0.0,
             sends: [0.0; 2],
             primed: false,
+            preroll: true,
         }
     }
 }
@@ -260,8 +263,16 @@ impl Engine {
         }
     }
 
+    fn preroll_all(&mut self) {
+        for t in self.tracks.iter_mut() {
+            t.preroll = true;
+        }
+    }
+
     fn commands(&mut self) {
+        let mut applied = 0;
         while let Ok(c) = self.q.commands.pop() {
+            applied += 1;
             match c {
                 Command::Song(s) => {
                     let old = std::mem::replace(&mut self.song, s);
@@ -302,6 +313,11 @@ impl Engine {
                     }
                 }
                 Command::Chain(target, chain) => {
+                    if let ChainTarget::Track(id) = target {
+                        if let Some(t) = self.tracks.iter_mut().find(|t| t.id == id) {
+                            t.preroll = true;
+                        }
+                    }
                     let slot = match target {
                         ChainTarget::Track(id) => self
                             .tracks
@@ -323,6 +339,7 @@ impl Engine {
                     if !self.playing {
                         self.playing = true;
                         self.flush_all();
+                        self.preroll_all();
                     }
                 }
                 Command::Stop => {
@@ -332,6 +349,7 @@ impl Engine {
                 Command::Locate(f) => {
                     self.pos = f;
                     self.flush_all();
+                    self.preroll_all();
                 }
                 Command::Panic => {
                     for t in self.tracks.iter_mut() {
@@ -341,6 +359,12 @@ impl Engine {
                     }
                 }
             }
+        }
+        if applied > 0 {
+            // processors replaced above are in the garbage queue by now
+            self.shared
+                .applied
+                .fetch_add(applied, std::sync::atomic::Ordering::Release);
         }
     }
 
@@ -377,13 +401,17 @@ impl Engine {
         }
 
         // ---- transport segments: (buffer offset, song frame, length)
-        let start = self.pos;
         let fpb = self.song.frames_per_beat.max(1.0);
         let (loop_on, ls, le) = (
             sh.loop_on.load(Relaxed),
             sh.loop_start.load(Relaxed),
             sh.loop_end.load(Relaxed),
         );
+        // a block that starts exactly on the loop end belongs to the loop start
+        if self.playing && loop_on && le > ls && self.pos == le {
+            self.pos = ls;
+        }
+        let start = self.pos;
         let mut segs = [(0usize, start, n), (0, 0, 0)];
         let mut nseg = 1;
         let mut next = start + n as u64;
@@ -466,9 +494,33 @@ impl Engine {
         // ---- tracks
         let playing = self.playing;
         let pos_for_auto = segs[0].1;
+        let loop_active = playing && loop_on && le > ls && start < le;
+        let tempo = 60.0 * self.sr / fpb;
+        let transport = Transport {
+            sample_position: start,
+            tempo,
+            playing,
+        };
         for (ti, st) in self.song.tracks.iter().enumerate() {
             let Some(tp) = self.tracks.get_mut(ti).filter(|t| t.id == st.id) else {
                 continue;
+            };
+            // Plug-in delay compensation: a track whose instrument and inserts delay
+            // the signal by `lat` frames reads its notes and clips `lat` frames early,
+            // so its output lines up with the other tracks.
+            let lat = (tp.instrument.latency() + chain_latency(&tp.chain)) as u64;
+            let lp = (loop_active, ls, le);
+            let (tsegs, tn) = if lat == 0 || !playing {
+                let mut t = [(0usize, 0u64, 0usize); 4];
+                t[..nseg].copy_from_slice(&segs[..nseg]);
+                (t, nseg)
+            } else {
+                track_segs(start + lat, n, lp)
+            };
+            let segs = &tsegs[..tn];
+            let ttransport = Transport {
+                sample_position: segs[0].1,
+                ..transport
             };
             tp.events.clear();
             if tp.flush {
@@ -496,6 +548,31 @@ impl Engine {
                             },
                         });
                     }
+                }
+            }
+            if playing && tp.preroll {
+                tp.preroll = false;
+                // Just started (or the chain changed): the delaying processors are
+                // empty. Feed them the `lat` frames they would have had before now,
+                // so the first notes after Play aren't skipped by the read-ahead.
+                let total = (lat as usize).min(MAX_PREROLL);
+                let mut done = 0;
+                while done < total {
+                    let m = (total - done).min(MAX_BLOCK);
+                    let (psegs, pn) = track_segs(start + done as u64, m, lp);
+                    let psegs = &psegs[..pn];
+                    sequence(&mut tp.events, &mut tp.held, st, psegs);
+                    sort_events(&mut tp.events);
+                    let buf = &mut tp.buf[..m * 2];
+                    let t = Transport {
+                        sample_position: psegs[0].1,
+                        ..transport
+                    };
+                    tp.instrument.process(buf, &tp.events, t);
+                    mix_clips(buf, st, psegs);
+                    run_chain(&mut tp.chain, buf, t);
+                    tp.events.clear();
+                    done += m;
                 }
             }
             if st.id == live_id {
@@ -532,94 +609,22 @@ impl Engine {
                 }
             }
             if playing {
-                for (si, (off, from, len)) in segs.iter().take(nseg).enumerate() {
-                    if si == 1 {
-                        for k in 0..128u8 {
-                            if tp.held[k as usize] {
-                                tp.held[k as usize] = false;
-                                tp.events.push(Event {
-                                    frame: *off,
-                                    message: MidiMessage::NoteOff {
-                                        channel: 0,
-                                        note: k,
-                                        velocity: 0,
-                                    },
-                                });
-                            }
-                        }
-                    }
-                    let to = from + *len as u64;
-                    let i0 = st.events.partition_point(|e| e.frame < *from);
-                    for e in st.events[i0..].iter().take_while(|e| e.frame < to) {
-                        if tp.events.len() >= MAX_EVENTS {
-                            break;
-                        }
-                        let frame = off + (e.frame - from) as usize;
-                        let k = e.key as usize & 127;
-                        if e.velocity > 0 {
-                            tp.held[k] = true;
-                            tp.events.push(Event {
-                                frame,
-                                message: MidiMessage::NoteOn {
-                                    channel: 0,
-                                    note: e.key,
-                                    velocity: e.velocity,
-                                },
-                            });
-                        } else if tp.held[k] {
-                            tp.held[k] = false;
-                            tp.events.push(Event {
-                                frame,
-                                message: MidiMessage::NoteOff {
-                                    channel: 0,
-                                    note: e.key,
-                                    velocity: 0,
-                                },
-                            });
-                        }
-                    }
-                }
+                sequence(&mut tp.events, &mut tp.held, st, segs);
             }
-            // stable insertion sort by frame (live events were pushed first)
-            let ev = &mut tp.events;
-            for i in 1..ev.len() {
-                let mut j = i;
-                while j > 0 && ev[j - 1].frame > ev[j].frame {
-                    ev.swap(j - 1, j);
-                    j -= 1;
-                }
-            }
+            // stable sort by frame (live events were pushed first)
+            sort_events(&mut tp.events);
 
             let buf = &mut tp.buf[..n * 2];
-            tp.instrument.process(buf, &tp.events);
+            tp.instrument.process(buf, &tp.events, ttransport);
             if playing {
-                for (off, from, len) in segs.iter().take(nseg) {
-                    let to = from + *len as u64;
-                    for c in st.audio.iter().filter(|c| c.start < to && c.end > *from) {
-                        let a = (*from).max(c.start);
-                        let b = to.min(c.end);
-                        let data = &c.data.samples;
-                        for f in a..b {
-                            let src = (c.source + (f - c.start)) as usize;
-                            if src >= c.data.frames {
-                                break;
-                            }
-                            // 64-frame fades at clip edges
-                            let edge = ((f - c.start).min(c.end - 1 - f) as f32 / 64.0).min(1.0);
-                            let g = c.gain * edge;
-                            let o = (off + (f - from) as usize) * 2;
-                            buf[o] += data[src * 2] * g;
-                            buf[o + 1] += data[src * 2 + 1] * g;
-                        }
-                    }
-                }
+                mix_clips(buf, st, segs);
             }
             if st.shared.monitor.load(Relaxed) && input_active {
                 for (b, i) in buf.iter_mut().zip(&self.input[..n * 2]) {
                     *b += *i;
                 }
             }
-            run_chain(&mut tp.chain, buf);
+            run_chain(&mut tp.chain, buf, ttransport);
 
             // fader / pan / sends, automation overrides the static setting
             let auto = |t: usize, def: f32| {
@@ -708,7 +713,7 @@ impl Engine {
         for r in 0..2 {
             let buf = &mut self.ret[..n * 2];
             buf.copy_from_slice(&self.sends[r][..n * 2]);
-            run_chain(&mut self.returns[r], buf);
+            run_chain(&mut self.returns[r], buf, transport);
             let target = sh.returns[r].gain.get();
             let g0 = self.return_gain[r];
             let (mut pl, mut pr) = (0.0f32, 0.0f32);
@@ -730,7 +735,7 @@ impl Engine {
         }
 
         // ---- master
-        run_chain(&mut self.master, mix);
+        run_chain(&mut self.master, mix, transport);
         let target = sh.master_gain.get();
         let g0 = self.master_gain;
         self.master_gain = target;
@@ -841,6 +846,140 @@ pub fn db_to_gain(db: f32) -> f32 {
         0.0
     } else {
         10f32.powf(db / 20.0)
+    }
+}
+
+/// Longest plug-in latency compensated by pre-rolling (frames).
+const MAX_PREROLL: usize = 16_384;
+
+type Segments = ([(usize, u64, usize); 4], usize);
+
+/// Song ranges for `n` frames read from song frame `pos`, wrapping at the loop
+/// end when `lp = (active, start, end)` says the loop is running:
+/// `(buffer offset, song frame, length)`.
+fn track_segs(mut pos: u64, n: usize, lp: (bool, u64, u64)) -> Segments {
+    let (active, ls, le) = lp;
+    if active && pos >= le {
+        pos = ls + (pos - ls) % (le - ls);
+    }
+    let mut t = [(0usize, 0u64, 0usize); 4];
+    let (mut tn, mut off) = (0, 0);
+    while off < n {
+        let rest = n - off;
+        let len = if active && pos < le && tn < 3 {
+            rest.min((le - pos) as usize)
+        } else {
+            rest
+        };
+        t[tn] = (off, pos, len);
+        tn += 1;
+        off += len;
+        pos += len as u64;
+        if active && pos >= le {
+            pos = ls;
+        }
+    }
+    (t, tn)
+}
+
+/// Queue the song's notes for `segs`. Notes still held when a segment
+/// wraps to the loop start are released there.
+fn sequence(
+    events: &mut Vec<Event>,
+    held: &mut [bool; 128],
+    st: &SongTrack,
+    segs: &[(usize, u64, usize)],
+) {
+    for (si, (off, from, len)) in segs.iter().enumerate() {
+        if si >= 1 {
+            for k in 0..128u8 {
+                if held[k as usize] && events.len() < MAX_EVENTS {
+                    held[k as usize] = false;
+                    events.push(Event {
+                        frame: *off,
+                        message: MidiMessage::NoteOff {
+                            channel: 0,
+                            note: k,
+                            velocity: 0,
+                        },
+                    });
+                }
+            }
+        }
+        let to = from + *len as u64;
+        let i0 = st.events.partition_point(|e| e.frame < *from);
+        for e in st.events[i0..].iter().take_while(|e| e.frame < to) {
+            if events.len() >= MAX_EVENTS {
+                break;
+            }
+            let frame = off + (e.frame - from) as usize;
+            let k = e.key as usize & 127;
+            if e.velocity > 0 {
+                held[k] = true;
+                events.push(Event {
+                    frame,
+                    message: MidiMessage::NoteOn {
+                        channel: 0,
+                        note: e.key,
+                        velocity: e.velocity,
+                    },
+                });
+            } else if held[k] {
+                held[k] = false;
+                events.push(Event {
+                    frame,
+                    message: MidiMessage::NoteOff {
+                        channel: 0,
+                        note: e.key,
+                        velocity: 0,
+                    },
+                });
+            }
+        }
+    }
+}
+
+/// Stable insertion sort by frame (few events, no allocation).
+fn sort_events(ev: &mut [Event]) {
+    for i in 1..ev.len() {
+        let mut j = i;
+        while j > 0 && ev[j - 1].frame > ev[j].frame {
+            ev.swap(j - 1, j);
+            j -= 1;
+        }
+    }
+}
+
+/// Add the track's audio clips for `segs` into `buf`.
+fn mix_clips(buf: &mut [f32], st: &SongTrack, segs: &[(usize, u64, usize)]) {
+    for (off, from, len) in segs.iter() {
+        let to = from + *len as u64;
+        for c in st.audio.iter().filter(|c| c.start < to && c.end > *from) {
+            let a = (*from).max(c.start);
+            let b = to.min(c.end);
+            let data = &c.data.samples;
+            for f in a..b {
+                let src = (c.source + (f - c.start)) as usize;
+                if src >= c.data.frames {
+                    break;
+                }
+                // 64-frame fades at clip edges
+                let edge = ((f - c.start).min(c.end - 1 - f) as f32 / 64.0).min(1.0);
+                let g = c.gain * edge;
+                let o = (off + (f - from) as usize) * 2;
+                buf[o] += data[src * 2] * g;
+                buf[o + 1] += data[src * 2 + 1] * g;
+            }
+        }
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        // plug-in owners on the UI thread may now be unloaded
+        self.shared
+            .engine_gone
+            .store(true, std::sync::atomic::Ordering::Release);
     }
 }
 

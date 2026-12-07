@@ -8,6 +8,7 @@ mod dialogs;
 mod editor;
 pub mod history;
 mod mixer;
+mod plugins;
 pub mod settings;
 
 pub use common::fmt_pan;
@@ -122,6 +123,14 @@ pub struct App {
     /// Interleaved input captured during a latency calibration.
     pub(crate) calibration: Option<Vec<f32>>,
     pub(crate) calibration_result: Option<Result<String, String>>,
+    /// Scanned CLAP/VST3 plug-ins.
+    pub(crate) catalog: crate::plugins::Catalog,
+    pub(crate) show_plugins: bool,
+    pub(crate) plugin_search: String,
+    /// Parameter filter text per plug-in slot.
+    pub(crate) plugin_filters: HashMap<String, String>,
+    /// A plug-in was tweaked since the last save (its state lives in the plug-in).
+    pub(crate) plugins_dirty: bool,
 }
 
 impl App {
@@ -196,7 +205,16 @@ impl App {
             clip_reported: false,
             calibration: None,
             calibration_result: None,
+            catalog: crate::plugins::Catalog::load(settings::home().join("plugins.json")),
+            show_plugins: false,
+            plugin_search: String::new(),
+            plugin_filters: HashMap::new(),
+            plugins_dirty: false,
         };
+        if app.catalog.registry.entries.is_empty() && app.catalog.registry.quarantine.is_empty() {
+            // first run: look for installed plug-ins in the background
+            app.catalog.start_scan(false);
+        }
         if let Some(name) = app.settings.midi.clone() {
             if let Err(e) = app.audio.connect_midi(Some(name)) {
                 app.notify(e);
@@ -299,6 +317,8 @@ impl App {
     fn set_project(&mut self, p: Project, path: Option<PathBuf>) {
         self.ctrl.stop();
         self.ctrl.locate(0);
+        self.ctrl.reset_plugins();
+        self.plugins_dirty = false;
         self.project = p;
         self.saved = self.project.clone();
         self.pool.base = path
@@ -363,12 +383,16 @@ impl App {
         if let Some(stem) = path.file_stem() {
             self.project.name = stem.to_string_lossy().into_owned();
         }
-        match serde_json::to_string_pretty(&self.project)
+        // plug-in state lives inside the plug-ins: capture it into the file
+        let mut doc = self.project.clone();
+        doc.plugin_states = self.ctrl.snapshot_plugins(&self.project);
+        match serde_json::to_string_pretty(&doc)
             .map_err(|e| e.to_string())
             .and_then(|s| std::fs::write(&path, s).map_err(|e| e.to_string()))
         {
             Ok(()) => {
                 self.saved = self.project.clone();
+                self.plugins_dirty = false;
                 self.pool.base = path.parent().map(|d| d.to_path_buf());
                 self.path = Some(path.clone());
                 let s = path.to_string_lossy().into_owned();
@@ -1288,7 +1312,9 @@ impl App {
             mono_input: self.settings.mono_input,
             sample_rate: self.settings.sample_rate,
         };
+        let states = self.ctrl.snapshot_plugins(&self.project);
         self.ctrl = self.audio.start(choice, true);
+        self.ctrl.plugins.seed(&states);
         self.pool.set_rate(self.audio.sample_rate);
         let missing = self.pool.load_all(&self.project.media());
         self.locate(beat);
@@ -1434,6 +1460,17 @@ impl App {
                     }
                 }
             });
+            ui.menu_button("Plug-ins", |ui| {
+                if ui.button("Manage plug-ins…").clicked() {
+                    self.show_plugins = true;
+                }
+                if ui
+                    .add_enabled(!self.catalog.scanning(), egui::Button::new("Rescan"))
+                    .clicked()
+                {
+                    self.catalog.start_scan(false);
+                }
+            });
             ui.menu_button("View", |ui| {
                 for (t, name) in [
                     (Tab::Editor, "Editor"),
@@ -1474,7 +1511,7 @@ impl App {
                 }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let dirty = self.project != self.saved;
+                let dirty = self.project != self.saved || self.plugins_dirty;
                 let name = self
                     .path
                     .as_ref()
@@ -1776,7 +1813,7 @@ impl App {
         let target = self.device;
         egui::ScrollArea::vertical()
             .id_salt("fxlist")
-            .max_height((ui.available_height() - 80.0).max(80.0))
+            .max_height((ui.available_height() - 300.0).max(80.0))
             .show(ui, |ui| {
                 for k in FxKind::ALL {
                     if ui
@@ -1788,6 +1825,8 @@ impl App {
                     }
                 }
             });
+        ui.add_space(10.0);
+        self.plugin_browser(ui);
         ui.add_space(10.0);
         crug::caption(ui, "FILES");
         if ui.add(egui::Button::new("Import audio…")).clicked() {
@@ -1899,13 +1938,20 @@ impl eframe::App for App {
         egui::CentralPanel::default().show(ui, |ui| self.arrangement(ui));
 
         self.dialogs(&ctx);
+        self.plugin_manager(&ctx);
+        if self.catalog.poll() {
+            if let Some(s) = self.catalog.last_scan.clone() {
+                self.notify(format!("Plug-in scan: {s}"));
+            }
+        }
 
         // engine sync: snapshot / processors when the structure changed, live controls always
         self.ctrl.sync(&self.project, &mut self.pool);
+        self.plugins_dirty |= self.ctrl.plugins.take_edited();
         let pointer_down = ctx.input(|i| i.pointer.any_down());
         self.history.observe(&self.project, pointer_down);
 
-        let dirty = self.project != self.saved;
+        let dirty = self.project != self.saved || self.plugins_dirty;
         let title = format!(
             "{}{} — Cadence",
             self.path

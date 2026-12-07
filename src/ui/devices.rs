@@ -40,13 +40,17 @@ fn shape_of(k: FilterKind) -> f32 {
     }
 }
 
+fn chain_of(project: &mut Project, target: DeviceTarget) -> Option<&mut Vec<Insert>> {
+    match target {
+        DeviceTarget::Track(id) => project.track_mut(id).map(|t| &mut t.inserts),
+        DeviceTarget::Return(r) => project.returns.get_mut(r).map(|b| &mut b.fx),
+        DeviceTarget::Master => Some(&mut project.master.inserts),
+    }
+}
+
 impl App {
     fn chain_mut(&mut self, target: DeviceTarget) -> Option<&mut Vec<Insert>> {
-        match target {
-            DeviceTarget::Track(id) => self.project.track_mut(id).map(|t| &mut t.inserts),
-            DeviceTarget::Return(r) => self.project.returns.get_mut(r).map(|b| &mut b.fx),
-            DeviceTarget::Master => Some(&mut self.project.master.inserts),
-        }
+        chain_of(&mut self.project, target)
     }
 
     pub(super) fn devices(&mut self, ui: &mut Ui) {
@@ -142,6 +146,30 @@ impl App {
     }
 
     fn instrument_panel(&mut self, ui: &mut Ui, id: u64, accent: Color32) {
+        let plugin = self
+            .project
+            .track(id)
+            .filter(|t| t.instrument.kind == InstrumentKind::Plugin)
+            .and_then(|t| t.instrument.plugin.clone());
+        if let Some(r) = plugin {
+            let key = crate::plugins::instrument_key(id);
+            let filter = self.plugin_filters.entry(key.clone()).or_default();
+            Module::new(r.name.to_uppercase())
+                .id_salt(("plugin_inst", id))
+                .show(ui, |ui| {
+                    if super::plugins::plugin_panel(
+                        ui,
+                        &mut self.ctrl.plugins,
+                        &key,
+                        &r,
+                        filter,
+                        accent,
+                    ) {
+                        self.plugins_dirty = true;
+                    }
+                });
+            return;
+        }
         let Some(t) = self.project.track_mut(id) else {
             return;
         };
@@ -149,7 +177,7 @@ impl App {
         let specs = kind.specs();
         let mut changed = false;
         match kind {
-            InstrumentKind::None => {}
+            InstrumentKind::None | InstrumentKind::Plugin => {}
             InstrumentKind::Synth => {
                 let p = &mut t.instrument.params;
                 let ix = |id: &str| index_of(specs, id);
@@ -381,12 +409,13 @@ impl App {
         let spectrum = self.spectrum.clone();
         let mut action = None;
         let mut sel_band = self.sel_eq_band;
-        let Some(chain) = self.chain_mut(target) else {
+        let mut touched = false;
+        let Some(chain) = chain_of(&mut self.project, target) else {
             return;
         };
         let n = chain.len();
         for (i, ins) in chain.iter_mut().enumerate() {
-            let name = ins.kind.name().to_uppercase();
+            let name = ins.name().to_uppercase();
             let mut enabled = ins.enabled;
             let was_enabled = enabled;
             Module::new(name)
@@ -438,11 +467,26 @@ impl App {
                     if !was_enabled {
                         ui.multiply_opacity(0.55);
                     }
-                    insert_body(ui, ins, accent, sr, &spectrum, &mut sel_band);
+                    match ins.plugin.as_ref().filter(|_| ins.kind == FxKind::Plugin) {
+                        Some(r) => {
+                            let key = crate::plugins::insert_key(ins.id);
+                            let filter = self.plugin_filters.entry(key.clone()).or_default();
+                            touched |= super::plugins::plugin_panel(
+                                ui,
+                                &mut self.ctrl.plugins,
+                                &key,
+                                r,
+                                filter,
+                                accent,
+                            );
+                        }
+                        None => insert_body(ui, ins, accent, sr, &spectrum, &mut sel_band),
+                    }
                 });
             ins.enabled = enabled;
         }
         self.sel_eq_band = sel_band;
+        self.plugins_dirty |= touched;
         ui.vertical(|ui| {
             ui.add_space(20.0);
             let r = ui.add(

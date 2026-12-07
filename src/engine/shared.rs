@@ -108,6 +108,10 @@ pub struct Shared {
     pub cpu: AtomicF32,
     /// Input frames dropped because the UI did not drain the record queue in time.
     pub input_overruns: AtomicU64,
+    /// Commands the engine has applied (old processors are in the garbage queue).
+    pub applied: AtomicU64,
+    /// The engine has been dropped.
+    pub engine_gone: AtomicBool,
 }
 
 impl Default for Shared {
@@ -132,6 +136,8 @@ impl Default for Shared {
             returns: [BusShared::default(), BusShared::default()],
             cpu: AtomicF32::new(0.0),
             input_overruns: AtomicU64::new(0),
+            applied: AtomicU64::new(0),
+            engine_gone: AtomicBool::new(false),
         }
     }
 }

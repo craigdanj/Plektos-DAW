@@ -35,7 +35,7 @@ pub fn render(
     let mut p = project.clone();
     p.loop_on = false;
     p.metronome = false;
-    let (mut ctrl, mut engine) = Controller::new(sr);
+    let (mut ctrl, mut engine) = Controller::offline(sr);
     engine
         .prepare(ProcessSpec {
             sample_rate: sr,
