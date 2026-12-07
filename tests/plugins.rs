@@ -1,23 +1,23 @@
 //! CLAP hosting end to end, against Soniclaw's demo plug-ins
 //! (`Soniclaw Gain` and `Soniclaw Synth` in `libsoniclaw_clap_demo`).
 //!
-//! The module comes from `CADENCE_TEST_CLAP`, or Soniclaw's debug build next to
+//! The module comes from `NEBULAR_TEST_CLAP`, or Soniclaw's debug build next to
 //! this repository. Without it the tests print a note and pass.
 
-use cadence::engine::control::Controller;
-use cadence::engine::MAX_BLOCK;
-use cadence::media::Pool;
-use cadence::params::{FxKind, InstrumentKind};
-use cadence::plugins::{self, Format, PluginRef};
-use cadence::project::*;
-use cadence::render::{peak_db, render};
+use nebular::engine::control::Controller;
+use nebular::engine::MAX_BLOCK;
+use nebular::media::Pool;
+use nebular::params::{FxKind, InstrumentKind};
+use nebular::plugins::{self, Format, PluginRef};
+use nebular::project::*;
+use nebular::render::{peak_db, render};
 use soniclaw::core::{AudioBuffer, AudioProcessor, ProcessContext, ProcessSpec, Transport};
 use std::path::PathBuf;
 
 const SR: u32 = 48_000;
 
 fn demo_module() -> Option<PathBuf> {
-    let p = std::env::var_os("CADENCE_TEST_CLAP")
+    let p = std::env::var_os("NEBULAR_TEST_CLAP")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -74,7 +74,7 @@ fn rms(d: &[f32]) -> f32 {
 }
 
 /// A live controller/engine pair, synced and running `blocks` blocks.
-fn live(p: &Project, blocks: usize) -> (Controller, cadence::engine::Engine, Pool, Vec<f32>) {
+fn live(p: &Project, blocks: usize) -> (Controller, nebular::engine::Engine, Pool, Vec<f32>) {
     let sr = SR as f64;
     let mut pool = Pool::new(SR);
     let (mut ctrl, mut engine) = Controller::new(sr);
@@ -108,7 +108,7 @@ fn live(p: &Project, blocks: usize) -> (Controller, cadence::engine::Engine, Poo
 #[test]
 fn scan_child_lists_the_demo_plugins() {
     let Some(m) = demo_module() else { return };
-    let exe = PathBuf::from(env!("CARGO_BIN_EXE_cadence"));
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_nebular"));
     // SAFETY: the demo module is part of this test setup.
     let report = unsafe {
         soniclaw::host::studio::registry::scan(
@@ -125,7 +125,7 @@ fn scan_child_lists_the_demo_plugins() {
     assert!(ids.contains(&"org.soniclaw.synth"), "{ids:?}");
 
     // a broken module is reported, not fatal
-    let bad = std::env::temp_dir().join("cadence-not-a-plugin.clap");
+    let bad = std::env::temp_dir().join("nebular-not-a-plugin.clap");
     std::fs::write(&bad, b"nope").unwrap();
     let r = unsafe {
         soniclaw::host::studio::registry::scan(
@@ -313,7 +313,7 @@ fn replacing_and_removing_plugins_while_running() {
 }
 
 fn vst3_module() -> Option<PathBuf> {
-    let p = std::env::var_os("CADENCE_TEST_VST3")
+    let p = std::env::var_os("NEBULAR_TEST_VST3")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))

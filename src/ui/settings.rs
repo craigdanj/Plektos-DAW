@@ -1,4 +1,4 @@
-//! App preferences, stored in `~/.cadence/settings.json`.
+//! App preferences, stored in `~/.nebular/settings.json`.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -41,13 +41,22 @@ impl Default for Settings {
     }
 }
 
-/// `~/.cadence`
+/// `~/.nebular`. On first use, settings and the plug-in list are copied from
+/// `~/.cadence` (the app's name before it became Nebular). That folder is left
+/// in place: older projects can point at the demo sample and recordings in it.
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME")
+    let base = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".cadence")
+        .unwrap_or_else(|| PathBuf::from("."));
+    let dir = base.join(".nebular");
+    let old = base.join(".cadence");
+    if !dir.exists() && old.is_dir() && std::fs::create_dir_all(&dir).is_ok() {
+        for f in ["settings.json", "plugins.json"] {
+            let _ = std::fs::copy(old.join(f), dir.join(f));
+        }
+    }
+    dir
 }
 
 impl Settings {

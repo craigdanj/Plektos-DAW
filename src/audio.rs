@@ -271,7 +271,7 @@ impl Audio {
         let stop = Arc::new(AtomicBool::new(false));
         let s2 = stop.clone();
         let thread = std::thread::Builder::new()
-            .name("cadence-preview".into())
+            .name("nebular-preview".into())
             .spawn(move || {
                 let mut buf = vec![0.0f32; MAX_BLOCK * 2];
                 let mut events: Vec<Event> = Vec::with_capacity(256);

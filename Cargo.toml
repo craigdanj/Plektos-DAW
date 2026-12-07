@@ -1,20 +1,20 @@
 [package]
-name = "cadence"
+name = "nebular"
 version = "0.1.0"
 edition = "2021"
-description = "Cadence — a native DAW built on Soniclaw (audio) and crug (UI)"
+description = "Nebular — a native DAW built on Soniclaw (audio) and crug (UI)"
 license = "MIT"
-default-run = "cadence"
+default-run = "nebular"
 
 # Stand-alone project, next to ../Soniclaw and ../crug.
 [workspace]
 
 [lib]
-name = "cadence"
+name = "nebular"
 path = "src/lib.rs"
 
 [[bin]]
-name = "cadence"
+name = "nebular"
 path = "src/main.rs"
 
 [dependencies]

@@ -1,12 +1,12 @@
 //! Recording latency: calibration through a simulated loopback cable, and
 //! end-to-end take alignment.
 
-use cadence::engine::control::Controller;
-use cadence::engine::latency::{measure_latency, place_take, template};
-use cadence::engine::{RecEvent, MAX_BLOCK};
-use cadence::media::Pool;
-use cadence::params::InstrumentKind;
-use cadence::project::*;
+use nebular::engine::control::Controller;
+use nebular::engine::latency::{measure_latency, place_take, template};
+use nebular::engine::{RecEvent, MAX_BLOCK};
+use nebular::media::Pool;
+use nebular::params::InstrumentKind;
+use nebular::project::*;
 use soniclaw::core::{AudioBuffer, AudioProcessor, ProcessContext, ProcessSpec, Transport};
 use std::collections::VecDeque;
 use std::sync::atomic::Ordering::Relaxed;
@@ -128,7 +128,7 @@ fn calibration_reports_a_missing_loopback() {
 #[test]
 fn recorded_take_lines_up_with_what_was_played() {
     // the song plays a burst at beat 2 (1.0 s at 120 bpm) from an audio clip
-    let dir = std::env::temp_dir().join("cadence-latency");
+    let dir = std::env::temp_dir().join("nebular-latency");
     std::fs::create_dir_all(&dir).unwrap();
     let wav = dir.join("burst.wav");
     let t = template(SR as f64);
@@ -138,7 +138,7 @@ fn recorded_take_lines_up_with_what_was_played() {
         src[(at + i) * 2] = *v;
         src[(at + i) * 2 + 1] = *v;
     }
-    cadence::render::write_wav(&wav, SR, &src, cadence::render::BitDepth::Float32).unwrap();
+    nebular::render::write_wav(&wav, SR, &src, nebular::render::BitDepth::Float32).unwrap();
     let mut p = Project {
         bpm: 120.0,
         ..Project::default()

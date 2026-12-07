@@ -1,4 +1,4 @@
-//! Cadence — a native DAW. Audio: Soniclaw. Interface: crug.
+//! Nebular — a native DAW. Audio: Soniclaw. Interface: crug.
 
 pub mod audio;
 pub mod demo;

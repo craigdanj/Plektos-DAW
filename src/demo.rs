@@ -231,7 +231,7 @@ pub fn demo_project(media_dir: Option<&Path>) -> Project {
     p
 }
 
-/// A soft, evolving noise-and-drone texture (synthesised, so no files ship with Cadence).
+/// A soft, evolving noise-and-drone texture (synthesised, so no files ship with Nebular).
 pub fn write_texture(path: &Path, bpm: f32) -> Result<(), String> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;

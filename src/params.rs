@@ -2,7 +2,7 @@
 //!
 //! Effects other than the EQ are Soniclaw [`AutomatedEffect`]s, and their
 //! parameter lists are read from Soniclaw itself, so the UI always matches the
-//! DSP. Instruments and the EQ are Cadence's own and are described here.
+//! DSP. Instruments and the EQ are Nebular's own and are described here.
 
 use serde::{Deserialize, Serialize};
 use soniclaw::dsp::{AutomatedEffect, EffectKind};
@@ -166,7 +166,7 @@ impl FxKind {
             FxKind::Plugin => "Plug-in",
         }
     }
-    /// The Soniclaw effect behind this insert (None = Cadence's own EQ).
+    /// The Soniclaw effect behind this insert (None = Nebular's own EQ).
     pub fn soniclaw(self) -> Option<EffectKind> {
         Some(match self {
             FxKind::Eq | FxKind::Plugin => return None,

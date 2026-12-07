@@ -1,4 +1,4 @@
-//! Insert effects: Soniclaw `AutomatedEffect`s plus Cadence's 4-band EQ.
+//! Insert effects: Soniclaw `AutomatedEffect`s plus Nebular's 4-band EQ.
 
 use super::shared::ParamBlock;
 use crate::params::{FxKind, EQ_BANDS, EQ_STRIDE};

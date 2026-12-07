@@ -173,7 +173,7 @@ impl App {
             .show(ctx, |ui| {
                 ui.label(
                     RichText::new(
-                        "Cadence hosts CLAP and VST3 plug-ins. Plug-ins run inside Cadence: \
+                        "Nebular hosts CLAP and VST3 plug-ins. Plug-ins run inside Nebular: \
                          only load ones you trust, and save often when trying new ones.",
                     )
                     .weak(),
