@@ -47,6 +47,8 @@ Select a MIDI clip and open **Editor**.
 
 ## Editing audio
 
+WAV files at another sample rate than the session are converted on import with Soniclaw's highest-quality resampler (residual distortion around −130 dB); large files take a moment longer to load.
+
 Select an audio clip: the editor shows its waveform, clip gain and the offset into the source file. Trimming a clip's left edge moves the offset with it.
 
 ## Recording
