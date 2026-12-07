@@ -1,8 +1,8 @@
 //! Aliasing checks: energy that isn't a harmonic of the played note.
 
-use nebular::params::{index_of, InstrumentKind};
-use nebular::project::*;
-use nebular::render::render;
+use plektos::params::{index_of, InstrumentKind};
+use plektos::project::*;
+use plektos::render::render;
 use soniclaw::dsp::advanced::spectral::{Complex32, FftProcessor};
 
 const SR: u32 = 48_000;

@@ -1,4 +1,4 @@
-//! The Nebular window: menu, transport, browser, arrangement and the lower
+//! The Plektos window: menu, transport, browser, arrangement and the lower
 //! editor / mixer / device panels. All controls are crug widgets.
 
 mod arrange;
@@ -343,9 +343,9 @@ impl App {
         let text =
             std::fs::read_to_string(path).map_err(|e| format!("Open {}: {e}", path.display()))?;
         let p: Project =
-            serde_json::from_str(&text).map_err(|e| format!("Not a Nebular project ({e})"))?;
+            serde_json::from_str(&text).map_err(|e| format!("Not a Plektos project ({e})"))?;
         if p.version > FORMAT_VERSION {
-            return Err("This project was saved by a newer Nebular".into());
+            return Err("This project was saved by a newer Plektos".into());
         }
         self.set_project(p, Some(path.to_path_buf()));
         self.selected_track = self.project.tracks.first().map(|t| t.id);
@@ -361,8 +361,8 @@ impl App {
         let path = match path.or_else(|| self.path.clone()) {
             Some(p) => p,
             None => match rfd::FileDialog::new()
-                .add_filter("Nebular project", &["nebular"])
-                .set_file_name(format!("{}.nebular", self.project.name))
+                .add_filter("Plektos project", &["plektos"])
+                .set_file_name(format!("{}.plektos", self.project.name))
                 .save_file()
             {
                 Some(p) => p,
@@ -370,7 +370,7 @@ impl App {
             },
         };
         let path = if path.extension().is_none() {
-            path.with_extension("nebular")
+            path.with_extension("plektos")
         } else {
             path
         };
@@ -428,8 +428,8 @@ impl App {
 
     pub(crate) fn open_dialog(&mut self) {
         if let Some(p) = rfd::FileDialog::new()
-            // projects from before the rename are still `.cadence`
-            .add_filter("Nebular project", &["nebular", "cadence"])
+            // projects saved under the app's earlier names
+            .add_filter("Plektos project", &["plektos", "nebular", "cadence"])
             .pick_file()
         {
             if let Err(e) = self.open(&p) {
@@ -1199,7 +1199,7 @@ impl App {
                     (Key::Z, true, true) | (Key::Y, true, _) => self.redo(),
                     (Key::S, true, true) => {
                         if let Some(p) = rfd::FileDialog::new()
-                            .add_filter("Nebular project", &["nebular"])
+                            .add_filter("Plektos project", &["plektos"])
                             .save_file()
                         {
                             self.save(Some(p));
@@ -1357,7 +1357,7 @@ impl App {
                 }
                 if ui.button("Save as…").clicked() {
                     if let Some(p) = rfd::FileDialog::new()
-                        .add_filter("Nebular project", &["nebular"])
+                        .add_filter("Plektos project", &["plektos"])
                         .save_file()
                     {
                         self.save(Some(p));
@@ -1954,7 +1954,7 @@ impl eframe::App for App {
 
         let dirty = self.project != self.saved || self.plugins_dirty;
         let title = format!(
-            "{}{} — Nebular",
+            "{}{} — Plektos",
             self.path
                 .as_ref()
                 .and_then(|p| p.file_stem())
@@ -2011,13 +2011,13 @@ pub fn run(opts: Options) -> Result<(), Box<dyn std::error::Error>> {
     let size = Settings::load().window.unwrap_or([1600.0, 980.0]);
     let native = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Nebular")
+            .with_title("Plektos")
             .with_inner_size(size)
             .with_min_inner_size([1100.0, 700.0]),
         ..Default::default()
     };
     eframe::run_native(
-        "Nebular",
+        "Plektos",
         native,
         Box::new(move |cc| Ok(Box::new(App::new(cc, opts)))),
     )?;

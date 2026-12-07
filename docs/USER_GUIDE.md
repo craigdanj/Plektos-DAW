@@ -1,4 +1,4 @@
-# Nebular user guide
+# Plektos user guide
 
 ## The window
 
@@ -55,9 +55,9 @@ Select an audio clip: the editor shows its waveform, clip gain and the offset in
 
 **MIDI.** Arm an instrument track (**R**) or just select one, press record (or **R**) and play: from a MIDI controller (choose it in Audio & MIDI settings), the on-screen keyboard in Devices, or the computer keyboard with **QWERTY** on (A W S E D F T G Y H U J K O L P ; play notes; Z/X change octave). Pressing record starts playback. When you stop, the take becomes a clip covering whole bars.
 
-**Audio.** Choose an **input device** in Audio & MIDI settings (this switches Nebular to input + output), arm an audio track and record. While an input device is open, the transport shows the **input meter**, a **TRIM** knob (±24 dB, applied before monitoring and recording; remembered between sessions) and a **CLIP** light. CLIP lights when the signal reaches full scale at your interface's converter — that distortion is already in the audio, so lower the gain on the interface itself, then click CLIP to reset it. Nebular also warns in the status bar if it happens during a take. Turn on *Monitor input when armed* in the track's right-click menu to hear yourself through the track's effects — use headphones. Takes are written to the project's `Audio` folder (or `~/.nebular/recordings` until the project is first saved, after which they are copied next to it).
+**Audio.** Choose an **input device** in Audio & MIDI settings (this switches Plektos to input + output), arm an audio track and record. While an input device is open, the transport shows the **input meter**, a **TRIM** knob (±24 dB, applied before monitoring and recording; remembered between sessions) and a **CLIP** light. CLIP lights when the signal reaches full scale at your interface's converter — that distortion is already in the audio, so lower the gain on the interface itself, then click CLIP to reset it. Plektos also warns in the status bar if it happens during a take. Turn on *Monitor input when armed* in the track's right-click menu to hear yourself through the track's effects — use headphones. Takes are written to the project's `Audio` folder (or `~/.plektos/recordings` until the project is first saved, after which they are copied next to it).
 
-**Latency compensation.** Sound takes time to leave your interface, reach you and come back through the input, so a raw take lands a few milliseconds late. Nebular moves every audio take earlier by that round trip. Measure it once per interface and sample rate: in **Audio & MIDI settings → Recording latency**, connect an output to an input with a cable (or hold the mic near a speaker at a low volume) and press **Calibrate**. Nebular plays six short clicks, finds them in the input and stores the result; you can fine-tune the offset by hand. Until you calibrate, Nebular compensates only for its own software buffering, and says so after each take. MIDI takes don't need compensation.
+**Latency compensation.** Sound takes time to leave your interface, reach you and come back through the input, so a raw take lands a few milliseconds late. Plektos moves every audio take earlier by that round trip. Measure it once per interface and sample rate: in **Audio & MIDI settings → Recording latency**, connect an output to an input with a cable (or hold the mic near a speaker at a low volume) and press **Calibrate**. Plektos plays six short clicks, finds them in the input and stores the result; you can fine-tune the offset by hand. Until you calibrate, Plektos compensates only for its own software buffering, and says so after each take. MIDI takes don't need compensation.
 
 Recording works with the loop on: MIDI notes from every pass are kept.
 
@@ -92,11 +92,11 @@ Turn on a track's **A** latch to show its automation lanes (a Volume lane is cre
 
 **File → Export mix / stems**: 16-bit, 24-bit or 32-bit float WAV at 44.1, 48 or 96 kHz, for the whole song or the loop range, with a 2.5 s tail for reverbs and delays. 16- and 24-bit files are dithered (TPDF), so fades and quiet passages stay clean; 32-bit float needs no dither. **Stems** writes one file per track (each soloed through the same returns and master).
 
-From a terminal: `nebular --render mix.wav --project song.nebular`.
+From a terminal: `plektos --render mix.wav --project song.plektos`.
 
 ## Projects
 
-Projects are `.nebular` files (JSON). Audio files are referenced by path; recordings live in an `Audio` folder next to the project. **⌘/Ctrl S** saves, **⇧⌘S** saves as, **⌘O** opens, **⌘N** starts a new project. The title bar shows • when there are unsaved changes. **File → Open recent → Demo song** reopens the demo.
+Projects are `.plektos` files (JSON). Audio files are referenced by path; recordings live in an `Audio` folder next to the project. **⌘/Ctrl S** saves, **⇧⌘S** saves as, **⌘O** opens, **⌘N** starts a new project. The title bar shows • when there are unsaved changes. **File → Open recent → Demo song** reopens the demo.
 
 ## Shortcuts
 

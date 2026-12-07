@@ -1,6 +1,6 @@
 //! Imported audio at another rate is converted with Soniclaw's best resampler.
 
-use nebular::media::Pool;
+use plektos::media::Pool;
 
 /// THD+N of a resampled sine: residual after a least-squares sine fit, in dB.
 fn residual_db(x: &[f32], freq: f64, rate: f64) -> f64 {
@@ -28,7 +28,7 @@ fn residual_db(x: &[f32], freq: f64, rate: f64) -> f64 {
 
 #[test]
 fn imported_audio_is_resampled_cleanly() {
-    let dir = std::env::temp_dir().join("nebular-resample");
+    let dir = std::env::temp_dir().join("plektos-resample");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("sine-44k1.wav");
     // 9 kHz: high enough that a poor interpolator leaves images and droop
@@ -39,7 +39,7 @@ fn imported_audio_is_resampled_cleanly() {
             [v, v]
         })
         .collect();
-    nebular::render::write_wav(&path, 44_100, &src, nebular::render::BitDepth::Float32).unwrap();
+    plektos::render::write_wav(&path, 44_100, &src, plektos::render::BitDepth::Float32).unwrap();
     let mut pool = Pool::new(48_000);
     let m = pool.load(&path.to_string_lossy()).unwrap();
     assert_eq!(m.original_rate, 44_100);

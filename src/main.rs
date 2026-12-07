@@ -1,12 +1,12 @@
-//! Nebular — a native DAW. Audio: Soniclaw. Interface: crug.
+//! Plektos — a native DAW. Audio: Soniclaw. Interface: crug.
 
-use nebular::{audio::Audio, demo, render, ui};
+use plektos::{audio::Audio, demo, render, ui};
 use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     // plug-in scans run this executable as a supervised child
-    if nebular::plugins::scan_child(&args) {
+    if plektos::plugins::scan_child(&args) {
         return Ok(());
     }
     let arg = |k: &str| {
@@ -16,7 +16,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let flag = |k: &str| args.iter().any(|a| a == k);
     if flag("--help") || flag("-h") {
-        println!("nebular [project.nebular] [--demo] [--no-audio] [--list-devices]\n        [--render out.wav [--project p.nebular]] [--screenshot out.png [--tab editor|mixer|device]]");
+        println!("plektos [project.plektos] [--demo] [--no-audio] [--list-devices]\n        [--render out.wav [--project p.plektos]] [--screenshot out.png [--tab editor|mixer|device]]");
         return Ok(());
     }
     if flag("--list-devices") {
@@ -31,12 +31,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    // first positional argument ending in .nebular (or the older .cadence) opens that project
+    // first positional argument ending in .plektos (or the older .nebular/.cadence) opens that project
     let project = arg("--project")
         .or_else(|| {
             args.iter()
                 .skip(1)
-                .find(|a| a.ends_with(".nebular") || a.ends_with(".cadence"))
+                .find(|a| {
+                    [".plektos", ".nebular", ".cadence"]
+                        .iter()
+                        .any(|e| a.ends_with(e))
+                })
                 .cloned()
         })
         .map(PathBuf::from);

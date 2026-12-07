@@ -1,12 +1,12 @@
 //! Offline engine checks: these drive the real engine block by block.
 
-use nebular::demo::demo_project;
-use nebular::engine::control::Controller;
-use nebular::engine::MAX_BLOCK;
-use nebular::media::Pool;
-use nebular::params::{FxKind, InstrumentKind};
-use nebular::project::*;
-use nebular::render::{peak_db, render};
+use plektos::demo::demo_project;
+use plektos::engine::control::Controller;
+use plektos::engine::MAX_BLOCK;
+use plektos::media::Pool;
+use plektos::params::{FxKind, InstrumentKind};
+use plektos::project::*;
+use plektos::render::{peak_db, render};
 use soniclaw::core::{AudioBuffer, AudioProcessor, ProcessContext, ProcessSpec, Transport};
 
 const SR: u32 = 48_000;
@@ -45,7 +45,7 @@ fn onset(data: &[f32], threshold: f32) -> Option<usize> {
 
 #[test]
 fn demo_renders_audible_finite_audio() {
-    let dir = std::env::temp_dir().join("nebular-test-demo");
+    let dir = std::env::temp_dir().join("plektos-test-demo");
     let p = demo_project(Some(&dir));
     assert_eq!(p.tracks.len(), 5, "drums, bass, pad, lead, texture");
     let out = render(&p, None, SR, 0.0, 8.0, 0.5, |_| {}).expect("render");
@@ -100,13 +100,13 @@ fn volume_automation_overrides_the_fader() {
 
 #[test]
 fn audio_clips_play_at_their_position() {
-    let dir = std::env::temp_dir().join("nebular-test-audio");
+    let dir = std::env::temp_dir().join("plektos-test-audio");
     std::fs::create_dir_all(&dir).unwrap();
     let wav = dir.join("click.wav");
     let mut data = vec![0.0f32; SR as usize * 2];
     data[0] = 0.8;
     data[1] = 0.8;
-    nebular::render::write_wav(&wav, SR, &data, nebular::render::BitDepth::Float32).unwrap();
+    plektos::render::write_wav(&wav, SR, &data, plektos::render::BitDepth::Float32).unwrap();
     let mut p = Project {
         bpm: 120.0,
         ..Project::default()
@@ -133,7 +133,7 @@ fn audio_clips_play_at_their_position() {
     data[1] = 0.0;
     data[2000] = 0.8;
     data[2001] = 0.8;
-    nebular::render::write_wav(&wav, SR, &data, nebular::render::BitDepth::Float32).unwrap();
+    plektos::render::write_wav(&wav, SR, &data, plektos::render::BitDepth::Float32).unwrap();
     let out = render(&p, None, SR, 0.0, 3.0, 0.0, |_| {}).unwrap();
     let at = onset(&out, 0.1).expect("clip played");
     assert_eq!(
@@ -209,7 +209,7 @@ fn every_effect_builds_and_processes() {
 #[test]
 fn audio_thread_does_not_allocate() {
     // the whole demo: synths, drums, an audio clip, inserts, sends, automation, metronome, loop
-    let dir = std::env::temp_dir().join("nebular-test-alloc");
+    let dir = std::env::temp_dir().join("plektos-test-alloc");
     let mut p = demo_project(Some(&dir));
     p.metronome = true;
     p.loop_on = true;
@@ -277,7 +277,7 @@ fn audio_thread_does_not_allocate() {
 
 #[test]
 fn integer_exports_are_dithered() {
-    use nebular::render::{write_wav, BitDepth};
+    use plektos::render::{write_wav, BitDepth};
     // a 1 kHz sine at 0.4 LSB of 16-bit: plain rounding turns it into digital silence
     let lsb = 1.0 / 32768.0;
     let n = SR as usize;
@@ -287,7 +287,7 @@ fn integer_exports_are_dithered() {
             [v, v]
         })
         .collect();
-    let path = std::env::temp_dir().join("nebular-dither-16.wav");
+    let path = std::env::temp_dir().join("plektos-dither-16.wav");
     write_wav(&path, SR, &sine, BitDepth::Int16).unwrap();
     let mut r = hound::WavReader::open(&path).unwrap();
     let got: Vec<i16> = r.samples::<i16>().map(|s| s.unwrap()).collect();

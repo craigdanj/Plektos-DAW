@@ -1,4 +1,4 @@
-//! Nebular — a native DAW. Audio: Soniclaw. Interface: crug.
+//! Plektos — a native DAW. Audio: Soniclaw. Interface: crug.
 
 pub mod audio;
 pub mod demo;

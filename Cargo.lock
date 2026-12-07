@@ -1606,23 +1606,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nebular"
-version = "0.1.0"
-dependencies = [
- "allocation-counter",
- "crug",
- "eframe",
- "egui",
- "hound",
- "png 0.17.16",
- "rfd",
- "rtrb",
- "serde",
- "serde_json",
- "soniclaw",
-]
-
-[[package]]
 name = "nohash-hasher"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2219,6 +2202,23 @@ name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
+
+[[package]]
+name = "plektos"
+version = "0.1.0"
+dependencies = [
+ "allocation-counter",
+ "crug",
+ "eframe",
+ "egui",
+ "hound",
+ "png 0.17.16",
+ "rfd",
+ "rtrb",
+ "serde",
+ "serde_json",
+ "soniclaw",
+]
 
 [[package]]
 name = "png"

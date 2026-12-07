@@ -140,7 +140,7 @@ impl App {
                     }
                 });
                 ui.label(
-                    RichText::new("To calibrate, connect an output to an input with a cable (or hold the mic near a speaker at a low volume). Nebular plays six short clicks and measures how long they take to come back.")
+                    RichText::new("To calibrate, connect an output to an input with a cable (or hold the mic near a speaker at a low volume). Plektos plays six short clicks and measures how long they take to come back.")
                         .weak()
                         .size(11.0),
                 );
@@ -257,7 +257,7 @@ impl App {
 
         if self.show_about {
             let mut open = true;
-            egui::Window::new("Nebular")
+            egui::Window::new("Plektos")
                 .open(&mut open)
                 .resizable(false)
                 .collapsible(false)

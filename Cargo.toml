@@ -1,20 +1,20 @@
 [package]
-name = "nebular"
+name = "plektos"
 version = "0.1.0"
 edition = "2021"
-description = "Nebular — a native DAW built on Soniclaw (audio) and crug (UI)"
+description = "Plektos — a native DAW built on Soniclaw (audio) and crug (UI)"
 license = "MIT"
-default-run = "nebular"
+default-run = "plektos"
 
 # Stand-alone project, next to ../Soniclaw and ../crug.
 [workspace]
 
 [lib]
-name = "nebular"
+name = "plektos"
 path = "src/lib.rs"
 
 [[bin]]
-name = "nebular"
+name = "plektos"
 path = "src/main.rs"
 
 [dependencies]

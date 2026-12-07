@@ -1,17 +1,17 @@
 //! CLAP and VST3 plug-in hosting, through Soniclaw's `soniclaw-host`.
 //!
-//! * [`Catalog`] — the scanned plug-in list (`~/.nebular/plugins.json`). Each
-//!   module is probed in a child process (`nebular --native-scan-child …`), so a
+//! * [`Catalog`] — the scanned plug-in list (`~/.plektos/plugins.json`). Each
+//!   module is probed in a child process (`plektos --native-scan-child …`), so a
 //!   plug-in that crashes while being scanned is quarantined instead of taking
-//!   Nebular down.
+//!   Plektos down.
 //! * [`Host`] — the live instances. Each instrument or insert slot owns a
 //!   Soniclaw Studio [`Owner`] on the thread that built it; its processor runs
 //!   inside the engine like any other insert.
 //! * [`PluginStates`] — saved plug-in state (parameters plus the plug-in's own
 //!   opaque chunk), stored in the project file.
 //!
-//! Plug-ins run inside Nebular's process: a plug-in that crashes while
-//! playing takes Nebular with it.
+//! Plug-ins run inside Plektos's process: a plug-in that crashes while
+//! playing takes Plektos with it.
 
 use crate::project::Project;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -207,7 +207,7 @@ pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
 // Catalog and scanning
 // ---------------------------------------------------------------------------
 
-/// Called first thing in `main`: `nebular --native-scan-child FORMAT MODULE OUTPUT`.
+/// Called first thing in `main`: `plektos --native-scan-child FORMAT MODULE OUTPUT`.
 /// Returns true if this process was a scan child (and should exit).
 pub fn scan_child(args: &[String]) -> bool {
     let Some(i) = args.iter().position(|a| a == "--native-scan-child") else {
@@ -824,7 +824,7 @@ impl Host {
         self.slots.get(key).is_some_and(|s| s.owner.editor_open())
     }
 
-    /// Open the plug-in's own window: embedded in a Nebular-owned window where the
+    /// Open the plug-in's own window: embedded in a Plektos-owned window where the
     /// platform supports it, otherwise the plug-in's floating window.
     pub fn open_editor(&mut self, key: &str) -> Result<(), String> {
         use soniclaw::host::editor_workspace::{Mode as EditorMode, State};

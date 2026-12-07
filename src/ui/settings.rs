@@ -1,4 +1,4 @@
-//! App preferences, stored in `~/.nebular/settings.json`.
+//! App preferences, stored in `~/.plektos/settings.json`.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -41,19 +41,27 @@ impl Default for Settings {
     }
 }
 
-/// `~/.nebular`. On first use, settings and the plug-in list are copied from
-/// `~/.cadence` (the app's name before it became Nebular). That folder is left
-/// in place: older projects can point at the demo sample and recordings in it.
+/// `~/.plektos`. On first use, settings and the plug-in list are copied from
+/// the folder of the app's previous name (`~/.nebular`, then `~/.cadence`).
+/// Old folders are left in place: older projects can reference the demo
+/// sample and recordings stored in them.
 pub fn home() -> PathBuf {
     let base = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
-    let dir = base.join(".nebular");
-    let old = base.join(".cadence");
-    if !dir.exists() && old.is_dir() && std::fs::create_dir_all(&dir).is_ok() {
-        for f in ["settings.json", "plugins.json"] {
-            let _ = std::fs::copy(old.join(f), dir.join(f));
+    let dir = base.join(".plektos");
+    if !dir.exists() {
+        if let Some(old) = [".nebular", ".cadence"]
+            .iter()
+            .map(|d| base.join(d))
+            .find(|d| d.is_dir())
+        {
+            if std::fs::create_dir_all(&dir).is_ok() {
+                for f in ["settings.json", "plugins.json"] {
+                    let _ = std::fs::copy(old.join(f), dir.join(f));
+                }
+            }
         }
     }
     dir
