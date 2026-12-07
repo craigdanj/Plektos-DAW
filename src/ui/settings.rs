@@ -11,6 +11,8 @@ pub struct Settings {
     pub mono_input: bool,
     pub sample_rate: u32,
     pub midi: Option<String>,
+    /// Input trim in dB.
+    pub input_trim_db: f32,
     pub palette: String,
     pub skin: String,
     pub recent: Vec<String>,
@@ -26,6 +28,7 @@ impl Default for Settings {
             mono_input: false,
             sample_rate: 48_000,
             midi: None,
+            input_trim_db: 0.0,
             palette: "slate".into(),
             skin: "skeuomorphic".into(),
             recent: Vec::new(),

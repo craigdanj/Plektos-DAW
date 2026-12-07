@@ -319,3 +319,57 @@ fn integer_exports_are_dithered() {
     assert!(v[0] >= 8_388_600 && v[1] <= -8_388_600, "{v:?}");
     assert!((v[2] - 4_194_304).abs() <= 2, "{v:?}");
 }
+
+#[test]
+fn input_trim_and_clip_detection() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let mut p = Project {
+        bpm: 120.0,
+        ..Project::default()
+    };
+    p.master.inserts.clear();
+    let t = p.add_track(TrackKind::Audio, InstrumentKind::None, "Mic");
+    let sr = SR as f64;
+    let mut pool = Pool::new(SR);
+    let (mut ctrl, mut engine) = Controller::new(sr);
+    engine
+        .prepare(ProcessSpec {
+            sample_rate: sr,
+            max_block_frames: MAX_BLOCK,
+            channels: 2,
+        })
+        .unwrap();
+    ctrl.sync(&p, &mut pool);
+    let sh = ctrl.shared.clone();
+    sh.input_active.store(true, Relaxed);
+    sh.record_audio_track.store(t, Relaxed);
+    sh.recording.store(true, Relaxed);
+    sh.input_gain.set(2.0); // +6 dB
+    ctrl.play();
+    let ctx = ProcessContext {
+        events: &[],
+        transport: Transport::default(),
+    };
+    let mut run = |level: f32| {
+        // a duplex host hands the engine its input in the buffer
+        let mut buf = vec![level; MAX_BLOCK * 2];
+        let mut b = AudioBuffer::new(&mut buf, 2).unwrap();
+        engine.process(&mut b, &ctx);
+    };
+    run(0.25);
+    let mut got = Vec::new();
+    while let Ok(s) = ctrl.input.pop() {
+        got.push(s);
+    }
+    assert_eq!(got.len(), MAX_BLOCK * 2);
+    assert!(
+        got.iter().all(|s| (*s - 0.5).abs() < 1e-6),
+        "trim applied to the recorded input"
+    );
+    assert!(!sh.input_clip.load(Relaxed), "0.25 is not clipping");
+    // trim can push the recording past 0 dBFS without the converter clipping
+    run(0.9);
+    assert!(!sh.input_clip.load(Relaxed));
+    run(1.0);
+    assert!(sh.input_clip.load(Relaxed), "full-scale input flagged");
+}

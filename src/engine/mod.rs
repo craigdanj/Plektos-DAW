@@ -29,6 +29,8 @@ use std::time::Instant;
 /// Largest block the engine renders in one go (bigger device blocks are split).
 pub const MAX_BLOCK: usize = 256;
 const MAX_EVENTS: usize = 1024;
+/// Raw input at or above this is treated as converter clipping (−0.01 dBFS).
+pub const CLIP_LEVEL: f32 = 0.999;
 
 /// Decoded audio at the engine sample rate, stereo interleaved.
 pub struct AudioData {
@@ -336,10 +338,15 @@ impl Engine {
         let input_active = sh.input_active.load(Relaxed);
         let input = &mut self.input[..n * 2];
         if input_active {
+            let trim = sh.input_gain.get();
             let (mut pl, mut pr) = (0.0f32, 0.0f32);
+            let mut clipped = false;
             for (f, frame) in out.chunks_exact(ch).enumerate() {
                 let l = frame[0];
                 let r = if ch > 1 { frame[1] } else { l };
+                // clipping is judged on the converter's output, before the trim
+                clipped |= l.abs() >= CLIP_LEVEL || r.abs() >= CLIP_LEVEL;
+                let (l, r) = (l * trim, r * trim);
                 input[f * 2] = l;
                 input[f * 2 + 1] = r;
                 pl = pl.max(l.abs());
@@ -347,6 +354,9 @@ impl Engine {
             }
             sh.input_peak[0].max(pl);
             sh.input_peak[1].max(pr);
+            if clipped {
+                sh.input_clip.store(true, Relaxed);
+            }
         } else {
             input.fill(0.0);
         }

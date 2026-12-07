@@ -64,6 +64,8 @@ pub struct Options {
 }
 
 const SPECTRUM_FFT: usize = 2048;
+/// Width of the transport's input section (clip chip, trim knob, meters).
+const INPUT_SECTION_W: f32 = 196.0;
 const SPECTRUM_BINS: usize = 160;
 
 pub struct App {
@@ -116,6 +118,7 @@ pub struct App {
     pub(crate) device_view: usize,
     /// Last frame's lower-panel rect (the piano roll owns Delete while hovered).
     lower_rect: egui::Rect,
+    clip_reported: bool,
 }
 
 impl App {
@@ -187,6 +190,7 @@ impl App {
             sel_eq_band: 0,
             device_view: 0,
             lower_rect: egui::Rect::NOTHING,
+            clip_reported: false,
         };
         if let Some(name) = app.settings.midi.clone() {
             if let Err(e) = app.audio.connect_midi(Some(name)) {
@@ -729,6 +733,20 @@ impl App {
 
     fn poll_engine(&mut self, dt: f32) {
         let playing = self.ctrl.playing();
+        let sh = &self.ctrl.shared;
+        sh.input_gain
+            .set(10f32.powf(self.settings.input_trim_db.clamp(-24.0, 24.0) / 20.0));
+        let clipped = sh.input_clip.load(Relaxed);
+        if clipped
+            && !self.clip_reported
+            && self.rec.as_ref().is_some_and(|r| r.audio_track.is_some())
+        {
+            self.notify("Input clipped while recording: lower the gain on your audio interface (TRIM can't undo converter clipping)");
+            self.clip_reported = true;
+        }
+        if !clipped {
+            self.clip_reported = false;
+        }
         let live = self.live_track();
         self.ctrl.set_live_track(live);
         let audio_track = if self.audio.duplex {
@@ -1486,28 +1504,71 @@ impl App {
             .on_hover_text(
                 "Computer keyboard plays the selected instrument (A W S E D… ; Z/X octave)",
             );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(8.0);
-                let l = lin_db(self.master_meter[0]);
-                let r = lin_db(self.master_meter[1]);
-                ui.vertical(|ui| {
-                    ui.add_space(6.0);
-                    ui.add(Meter::db(l, -60.0).horizontal().size(Vec2::new(150.0, 7.0)));
-                    ui.add(Meter::db(r, -60.0).horizontal().size(Vec2::new(150.0, 7.0)));
-                    let secs = self.ctrl.position() as f64 / self.ctrl.sample_rate;
-                    ui.label(
-                        RichText::new(format!(
-                            "{}   CPU {:>3.0}%",
-                            clock(secs),
-                            self.ctrl.shared.cpu.get() * 100.0
-                        ))
-                        .monospace()
-                        .size(10.5)
-                        .color(pal.text_dim),
-                    );
-                });
-                ui.add(caption_led(self.audio.live, self.audio.duplex));
+            // right-hand block: pad, then lay out left to right
+            let need = 186.0
+                + if self.audio.duplex {
+                    INPUT_SECTION_W
+                } else {
+                    0.0
+                };
+            ui.add_space((ui.available_width() - need).max(6.0));
+            if self.audio.duplex {
+                self.input_section(ui);
+            }
+            ui.add(caption_led(self.audio.live, self.audio.duplex));
+            let l = lin_db(self.master_meter[0]);
+            let r = lin_db(self.master_meter[1]);
+            ui.vertical(|ui| {
+                ui.add_space(6.0);
+                ui.add(Meter::db(l, -60.0).horizontal().size(Vec2::new(150.0, 7.0)));
+                ui.add(Meter::db(r, -60.0).horizontal().size(Vec2::new(150.0, 7.0)));
+                let secs = self.ctrl.position() as f64 / self.ctrl.sample_rate;
+                ui.label(
+                    RichText::new(format!(
+                        "{}   CPU {:>3.0}%",
+                        clock(secs),
+                        self.ctrl.shared.cpu.get() * 100.0
+                    ))
+                    .monospace()
+                    .size(10.5)
+                    .color(pal.text_dim),
+                );
             });
+        });
+    }
+
+    /// Input level, trim and clip indicator (shown when an input device is open).
+    fn input_section(&mut self, ui: &mut Ui) {
+        ui.separator();
+        let sh = self.ctrl.shared.clone();
+        let mut clipped = sh.input_clip.load(Relaxed);
+        if ui
+            .add(ToggleChip::new(&mut clipped, "CLIP").accent(Accent::RED).size(Vec2::new(40.0, 22.0)))
+            .on_hover_text("Lights when the input reaches full scale at the converter. Lower the gain on your interface; click to reset.")
+            .clicked()
+        {
+            sh.input_clip.store(false, Relaxed);
+        }
+        ui.add(
+            Knob::new(&mut self.settings.input_trim_db, -24.0..=24.0)
+                .diameter(26.0)
+                .label("TRIM")
+                .bipolar()
+                .default_value(0.0)
+                .accent(Accent::RED)
+                .formatter(|v| format!("{v:+.1} dB")),
+        )
+        .on_hover_text("Input trim, applied before monitoring and recording");
+        ui.vertical(|ui| {
+            ui.add_space(6.0);
+            for k in 0..2 {
+                ui.add(
+                    Meter::db(lin_db(self.input_meter[k]), -60.0)
+                        .horizontal()
+                        .size(Vec2::new(90.0, 7.0)),
+                );
+            }
+            ui.label(RichText::new("INPUT").size(10.0).weak());
         });
     }
 
