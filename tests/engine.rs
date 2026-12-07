@@ -274,3 +274,48 @@ fn audio_thread_does_not_allocate() {
     ctrl.sync(&p, &mut pool); // frees the retired snapshot on this thread
     assert!(buf.iter().all(|s| s.is_finite()));
 }
+
+#[test]
+fn integer_exports_are_dithered() {
+    use cadence::render::{write_wav, BitDepth};
+    // a 1 kHz sine at 0.4 LSB of 16-bit: plain rounding turns it into digital silence
+    let lsb = 1.0 / 32768.0;
+    let n = SR as usize;
+    let sine: Vec<f32> = (0..n)
+        .flat_map(|i| {
+            let v = 0.4 * lsb * (std::f32::consts::TAU * 1000.0 * i as f32 / SR as f32).sin();
+            [v, v]
+        })
+        .collect();
+    let path = std::env::temp_dir().join("cadence-dither-16.wav");
+    write_wav(&path, SR, &sine, BitDepth::Int16).unwrap();
+    let mut r = hound::WavReader::open(&path).unwrap();
+    let got: Vec<i16> = r.samples::<i16>().map(|s| s.unwrap()).collect();
+    assert_eq!(got.len(), sine.len());
+    let nonzero = got.iter().filter(|s| **s != 0).count();
+    assert!(
+        nonzero > got.len() / 5,
+        "dither noise present ({nonzero} non-zero samples)"
+    );
+    assert!(
+        got.iter().all(|s| s.abs() <= 2),
+        "dither stays within ±2 LSB"
+    );
+    // the signal survives: correlation with the sine is clearly positive
+    let corr: f64 = got
+        .iter()
+        .zip(&sine)
+        .map(|(a, b)| *a as f64 * *b as f64)
+        .sum();
+    assert!(corr > 0.0, "signal preserved under the dither");
+    // full-scale values still reach the rails without wrapping
+    let loud = vec![1.5f32, -1.5, 0.5, -0.5];
+    write_wav(&path, SR, &loud, BitDepth::Int24).unwrap();
+    let v: Vec<i32> = hound::WavReader::open(&path)
+        .unwrap()
+        .samples::<i32>()
+        .map(|s| s.unwrap())
+        .collect();
+    assert!(v[0] >= 8_388_600 && v[1] <= -8_388_600, "{v:?}");
+    assert!((v[2] - 4_194_304).abs() <= 2, "{v:?}");
+}

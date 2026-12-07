@@ -86,7 +86,7 @@ Turn on a track's **A** latch to show its automation lanes (a Volume lane is cre
 
 ## Export
 
-**File → Export mix / stems**: 16-bit, 24-bit or 32-bit float WAV at 44.1, 48 or 96 kHz, for the whole song or the loop range, with a 2.5 s tail for reverbs and delays. **Stems** writes one file per track (each soloed through the same returns and master).
+**File → Export mix / stems**: 16-bit, 24-bit or 32-bit float WAV at 44.1, 48 or 96 kHz, for the whole song or the loop range, with a 2.5 s tail for reverbs and delays. 16- and 24-bit files are dithered (TPDF), so fades and quiet passages stay clean; 32-bit float needs no dither. **Stems** writes one file per track (each soloed through the same returns and master).
 
 From a terminal: `cadence --render mix.wav --project song.cadence`.
 

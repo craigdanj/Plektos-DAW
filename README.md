@@ -43,7 +43,7 @@ If no audio output can be opened, Cadence runs in **preview mode**: the transpor
 | **Effects** | Insert chains on every track, return and the master: EQ (4-band parametric with a draggable response editor), Compressor (with transfer curve), Gate, Drive, Ladder Filter, Chorus, Phaser, Flanger, Delay, Reverb, Tremolo, Auto-Pan, Stereo Width, Transient Shaper, Limiter. Bypass, reorder, remove |
 | **Automation** | Breakpoint lanes for volume, pan and both sends, drawn in the arrangement |
 | **Project** | Save/open (`.cadence` JSON), undo/redo (200 steps; a drag counts as one step), metronome, tempo and tap tempo |
-| **Export** | Mix or per-track stems, 16/24-bit or 32-bit float WAV at 44.1/48/96 kHz, whole song or loop range, with a reverb tail |
+| **Export** | Mix or per-track stems, 16/24-bit (TPDF-dithered) or 32-bit float WAV at 44.1/48/96 kHz, whole song or loop range, with a reverb tail |
 
 | Mixer | Devices |
 |---|---|

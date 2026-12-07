@@ -102,6 +102,11 @@ pub fn render_stems(
     Ok(stems)
 }
 
+/// Write stereo `data` as a WAV file.
+///
+/// 16- and 24-bit files are quantised with TPDF dither (Soniclaw's
+/// `dither::Quantizer`), so quiet passages and fades keep a smooth noise floor
+/// instead of turning into rounding distortion. 32-bit float is written as is.
 pub fn write_wav(
     path: &Path,
     sample_rate: u32,
@@ -123,14 +128,56 @@ pub fn write_wav(
         },
     };
     let mut w = hound::WavWriter::create(path, spec).map_err(|e| e.to_string())?;
-    for s in data {
-        let s = if s.is_finite() { *s } else { 0.0 };
-        match depth {
-            BitDepth::Int16 => w.write_sample((s.clamp(-1.0, 1.0) * 32767.0).round() as i16),
-            BitDepth::Int24 => w.write_sample((s.clamp(-1.0, 1.0) * 8_388_607.0).round() as i32),
-            BitDepth::Float32 => w.write_sample(s),
+    let clean = |s: f32| {
+        if s.is_finite() {
+            s.clamp(-1.0, 1.0)
+        } else {
+            0.0
         }
-        .map_err(|e| e.to_string())?;
+    };
+    match depth {
+        BitDepth::Float32 => {
+            for s in data {
+                w.write_sample(if s.is_finite() { *s } else { 0.0 })
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        BitDepth::Int16 | BitDepth::Int24 => {
+            use soniclaw::dsp::dither::{Depth, Quantizer, Settings, Shaping};
+            let d = if depth == BitDepth::Int16 {
+                Depth::Pcm16
+            } else {
+                Depth::Pcm24
+            };
+            let mut q = Quantizer::new(
+                Settings {
+                    depth: d,
+                    shaping: Shaping::Flat,
+                    seed: 0x5EED_CADE,
+                },
+                2,
+            )
+            .map_err(|e| format!("{e:?}"))?;
+            const CHUNK: usize = 1 << 16;
+            let mut input = vec![0.0f32; CHUNK];
+            let mut output = vec![0i32; CHUNK];
+            for block in data.chunks(CHUNK) {
+                let n = block.len() & !1;
+                for (i, s) in block[..n].iter().enumerate() {
+                    input[i] = clean(*s);
+                }
+                q.process(&input[..n], &mut output[..n])
+                    .map_err(|e| format!("{e:?}"))?;
+                for v in &output[..n] {
+                    if depth == BitDepth::Int16 {
+                        w.write_sample(*v as i16)
+                    } else {
+                        w.write_sample(*v)
+                    }
+                    .map_err(|e| e.to_string())?;
+                }
+            }
+        }
     }
     w.finalize().map_err(|e| e.to_string())
 }
