@@ -56,6 +56,7 @@ impl App {
             }
             let mut open = true;
             let mut apply = false;
+            let mut calibrate = false;
             let mut midi_change = None;
             egui::Window::new("Audio & MIDI").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
                 let lists = self.pending_devices.as_ref().map_or((Vec::new(), Vec::new(), Vec::new()), |l| (l.outputs.clone(), l.inputs.clone(), l.midi.clone()));
@@ -112,7 +113,53 @@ impl App {
                         apply = true;
                     }
                 });
+                ui.add_space(8.0);
+                ui.separator();
+                ui.label(RichText::new("Recording latency").strong());
+                let sr = self.ctrl.sample_rate;
+                let (frames, calibrated) = self.record_latency_frames();
+                let ms = frames as f64 / sr * 1000.0;
+                ui.label(if calibrated {
+                    format!("Takes are moved {ms:.2} ms earlier (measured).")
+                } else {
+                    format!("Takes are moved {ms:.2} ms earlier — an estimate covering software buffering only. Calibrate to include the interface's own latency.")
+                });
+                let running = self.calibration.is_some() || self.ctrl.shared.calibrate.load(Relaxed);
+                ui.horizontal(|ui| {
+                    let mut v = self.settings.record_latency_ms.unwrap_or(ms as f32);
+                    if ui.add(NumberBox::new(&mut v, 0.0..=500.0).label("OFFSET").unit("ms").decimals(2).speed(0.05).width(140.0)).on_hover_text("Fine-tune by hand").changed() {
+                        self.settings.record_latency_ms = Some(v);
+                        self.settings.save();
+                    }
+                    if ui.add_enabled(self.audio.duplex && !running, egui::Button::new(if running { "Measuring…" } else { "Calibrate" })).clicked() {
+                        calibrate = true;
+                    }
+                    if calibrated && ui.button("Use estimate").clicked() {
+                        self.settings.record_latency_ms = None;
+                        self.settings.save();
+                    }
+                });
+                ui.label(
+                    RichText::new("To calibrate, connect an output to an input with a cable (or hold the mic near a speaker at a low volume). Cadence plays six short clicks and measures how long they take to come back.")
+                        .weak()
+                        .size(11.0),
+                );
+                if running {
+                    ui.ctx().request_repaint();
+                }
+                match &self.calibration_result {
+                    Some(Ok(m)) => {
+                        ui.label(RichText::new(m).color(Accent::GREEN));
+                    }
+                    Some(Err(e)) => {
+                        ui.label(RichText::new(e).color(Accent::ORANGE));
+                    }
+                    None => {}
+                }
             });
+            if calibrate {
+                self.start_calibration();
+            }
             if let Some(m) = midi_change {
                 match self.audio.connect_midi(m.clone()) {
                     Ok(()) => {

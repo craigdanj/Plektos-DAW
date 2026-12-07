@@ -14,6 +14,7 @@
 pub mod control;
 pub mod fx;
 pub mod instruments;
+pub mod latency;
 pub mod shared;
 
 use fx::{run_chain, Chain};
@@ -158,6 +159,11 @@ pub enum RecEvent {
     AudioStart {
         frame: u64,
     },
+    /// Latency calibration started: the input queue now carries the capture,
+    /// beginning at the frame the first click was written.
+    CalibrationStart,
+    /// Calibration finished; the capture is complete.
+    CalibrationEnd,
 }
 
 /// Queues connecting an [`Engine`] to its controller.
@@ -200,6 +206,11 @@ pub struct Engine {
     rec_audio: bool,
     rec_armed: bool,
     click: Click,
+    /// Frames into a running latency calibration.
+    cal: Option<usize>,
+    cal_template: Vec<f32>,
+    cal_spacing: usize,
+    cal_length: usize,
     master_gain: f32,
     return_gain: [f32; 2],
 }
@@ -227,6 +238,10 @@ impl Engine {
             rec_audio: false,
             rec_armed: false,
             click: Click::default(),
+            cal: None,
+            cal_template: latency::template(sample_rate),
+            cal_spacing: latency::spacing(sample_rate),
+            cal_length: latency::duration(sample_rate),
             master_gain: 1.0,
             return_gain: [1.0; 2],
         }
@@ -406,6 +421,27 @@ impl Engine {
             }
         }
         self.rec_armed = recording;
+
+        // ---- latency calibration (stopped transport, input device open)
+        if self.cal.is_none() && sh.calibrate.load(Relaxed) {
+            if input_active && !self.playing {
+                self.cal = Some(0);
+                let _ = self.q.record.push(RecEvent::CalibrationStart);
+            } else {
+                sh.calibrate.store(false, Relaxed);
+                let _ = self.q.record.push(RecEvent::CalibrationEnd);
+            }
+        }
+        let cal_start = self.cal;
+        if cal_start.is_some() {
+            if self.q.input.slots() >= n * 2 {
+                for s in &self.input[..n * 2] {
+                    let _ = self.q.input.push(*s);
+                }
+            } else {
+                sh.input_overruns.fetch_add(n as u64, Relaxed);
+            }
+        }
 
         // ---- live MIDI routing
         let live_id = sh.live_track.load(Relaxed);
@@ -746,6 +782,17 @@ impl Engine {
                 l += s;
                 r += s;
             }
+            if let Some(c0) = cal_start {
+                let local = c0 + f;
+                let (k, pos) = (
+                    local / self.cal_spacing.max(1),
+                    local % self.cal_spacing.max(1),
+                );
+                if k < latency::CLICKS && pos < self.cal_template.len() {
+                    l += self.cal_template[pos];
+                    r += self.cal_template[pos];
+                }
+            }
             let l = if l.is_finite() {
                 l.clamp(-2.0, 2.0)
             } else {
@@ -771,6 +818,16 @@ impl Engine {
         sh.master.peak[0].max(pl);
         sh.master.peak[1].max(pr);
 
+        if let Some(c) = self.cal {
+            let c = c + n;
+            if c >= self.cal_length {
+                self.cal = None;
+                sh.calibrate.store(false, Relaxed);
+                let _ = self.q.record.push(RecEvent::CalibrationEnd);
+            } else {
+                self.cal = Some(c);
+            }
+        }
         if self.playing {
             self.pos = next;
         }

@@ -95,6 +95,8 @@ pub struct Shared {
     /// The device delivers input samples (duplex mode).
     pub input_active: AtomicBool,
     pub input_peak: [AtomicF32; 2],
+    /// Request a latency calibration (the engine clears it when done).
+    pub calibrate: AtomicBool,
     /// Input trim (linear), applied before metering, monitoring and recording.
     pub input_gain: AtomicF32,
     /// Set when the raw input reaches full scale (converter clipping); the UI resets it.
@@ -122,6 +124,7 @@ impl Default for Shared {
             record_audio_track: AtomicU64::new(NO_TRACK),
             input_active: AtomicBool::new(false),
             input_peak: [AtomicF32::new(0.0), AtomicF32::new(0.0)],
+            calibrate: AtomicBool::new(false),
             input_gain: AtomicF32::new(1.0),
             input_clip: AtomicBool::new(false),
             master_gain: AtomicF32::new(1.0),

@@ -11,6 +11,8 @@ pub struct Settings {
     pub mono_input: bool,
     pub sample_rate: u32,
     pub midi: Option<String>,
+    /// Measured recording round-trip latency in ms (None = not calibrated).
+    pub record_latency_ms: Option<f32>,
     /// Input trim in dB.
     pub input_trim_db: f32,
     pub palette: String,
@@ -29,6 +31,7 @@ impl Default for Settings {
             sample_rate: 48_000,
             midi: None,
             input_trim_db: 0.0,
+            record_latency_ms: None,
             palette: "slate".into(),
             skin: "skeuomorphic".into(),
             recent: Vec::new(),

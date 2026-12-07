@@ -57,6 +57,8 @@ Select an audio clip: the editor shows its waveform, clip gain and the offset in
 
 **Audio.** Choose an **input device** in Audio & MIDI settings (this switches Cadence to input + output), arm an audio track and record. While an input device is open, the transport shows the **input meter**, a **TRIM** knob (±24 dB, applied before monitoring and recording; remembered between sessions) and a **CLIP** light. CLIP lights when the signal reaches full scale at your interface's converter — that distortion is already in the audio, so lower the gain on the interface itself, then click CLIP to reset it. Cadence also warns in the status bar if it happens during a take. Turn on *Monitor input when armed* in the track's right-click menu to hear yourself through the track's effects — use headphones. Takes are written to the project's `Audio` folder (or `~/.cadence/recordings` until the project is first saved, after which they are copied next to it).
 
+**Latency compensation.** Sound takes time to leave your interface, reach you and come back through the input, so a raw take lands a few milliseconds late. Cadence moves every audio take earlier by that round trip. Measure it once per interface and sample rate: in **Audio & MIDI settings → Recording latency**, connect an output to an input with a cable (or hold the mic near a speaker at a low volume) and press **Calibrate**. Cadence plays six short clicks, finds them in the input and stores the result; you can fine-tune the offset by hand. Until you calibrate, Cadence compensates only for its own software buffering, and says so after each take. MIDI takes don't need compensation.
+
 Recording works with the loop on: MIDI notes from every pass are kept.
 
 ## Mixer

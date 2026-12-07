@@ -119,6 +119,9 @@ pub struct App {
     /// Last frame's lower-panel rect (the piano roll owns Delete while hovered).
     lower_rect: egui::Rect,
     clip_reported: bool,
+    /// Interleaved input captured during a latency calibration.
+    pub(crate) calibration: Option<Vec<f32>>,
+    pub(crate) calibration_result: Option<Result<String, String>>,
 }
 
 impl App {
@@ -191,6 +194,8 @@ impl App {
             device_view: 0,
             lower_rect: egui::Rect::NOTHING,
             clip_reported: false,
+            calibration: None,
+            calibration_result: None,
         };
         if let Some(name) = app.settings.midi.clone() {
             if let Err(e) = app.audio.connect_midi(Some(name)) {
@@ -784,6 +789,19 @@ impl App {
             }
         }
         while let Ok(e) = self.ctrl.record.pop() {
+            match e {
+                crate::engine::RecEvent::CalibrationStart => {
+                    self.calibration = Some(Vec::with_capacity(
+                        crate::engine::latency::duration(self.ctrl.sample_rate) * 2,
+                    ));
+                    continue;
+                }
+                crate::engine::RecEvent::CalibrationEnd => {
+                    self.finish_calibration();
+                    continue;
+                }
+                _ => {}
+            }
             if let Some(r) = self.rec.as_mut() {
                 match e {
                     crate::engine::RecEvent::Note {
@@ -795,12 +813,16 @@ impl App {
                         r.audio_start = Some(frame);
                         r.audio.clear();
                     }
+                    _ => {}
                 }
             }
         }
         if let Ok(chunk) = self.ctrl.input.read_chunk(self.ctrl.input.slots()) {
             let (a, b) = chunk.as_slices();
-            if let Some(r) = self.rec.as_mut() {
+            if let Some(c) = self.calibration.as_mut() {
+                c.extend_from_slice(a);
+                c.extend_from_slice(b);
+            } else if let Some(r) = self.rec.as_mut() {
                 r.audio.extend_from_slice(a);
                 r.audio.extend_from_slice(b);
             }
@@ -883,8 +905,52 @@ impl App {
         }
     }
 
+    /// Round-trip latency to compensate recordings by, in frames, and whether
+    /// it was measured (otherwise Soniclaw's bridge buffering is the estimate).
+    pub(crate) fn record_latency_frames(&self) -> (u64, bool) {
+        let sr = self.ctrl.sample_rate;
+        match self.settings.record_latency_ms {
+            Some(ms) => ((ms.max(0.0) as f64 / 1000.0 * sr).round() as u64, true),
+            None => (self.audio.bridge_prefill as u64, false),
+        }
+    }
+
+    /// Start a loopback latency calibration (needs an input device, transport stopped).
+    pub(crate) fn start_calibration(&mut self) {
+        if !self.audio.duplex {
+            self.calibration_result = Some(Err("Choose an input device first.".into()));
+            return;
+        }
+        self.ctrl.stop();
+        self.calibration_result = None;
+        self.ctrl.shared.calibrate.store(true, Relaxed);
+    }
+
+    fn finish_calibration(&mut self) {
+        let Some(capture) = self.calibration.take() else {
+            self.calibration_result = Some(Err(
+                "Calibration needs an input device and a stopped transport.".into(),
+            ));
+            return;
+        };
+        let left: Vec<f32> = capture.chunks_exact(2).map(|f| f[0]).collect();
+        let sr = self.ctrl.sample_rate;
+        let result = crate::engine::latency::measure_latency(&left, sr).map(|frames| {
+            let ms = frames as f64 / sr * 1000.0;
+            self.settings.record_latency_ms = Some(ms as f32);
+            self.settings.save();
+            format!("Round trip: {ms:.2} ms ({frames} frames at {} Hz). Recordings are moved earlier by this much.", sr as u32)
+        });
+        self.notify(match &result {
+            Ok(m) => m.clone(),
+            Err(e) => format!("Calibration failed: {e}"),
+        });
+        self.calibration_result = Some(result);
+    }
+
     fn finish_recording(&mut self) {
         let Some(r) = self.rec.take() else { return };
+        let mut uncalibrated = false;
         let fpb = self.frames_per_beat();
         let bpb = self.project.beats_per_bar.max(1) as f32;
         let mut made = Vec::new();
@@ -971,24 +1037,32 @@ impl App {
                         ),
                         None => file.to_string_lossy().into_owned(),
                     };
-                    let frames = r.audio.len() / 2;
+                    let frames = r.audio.len() as u64 / 2;
                     self.pool.insert_recording(&source, r.audio);
+                    // move the take earlier by the round trip so it lines up with
+                    // what the player heard
+                    let (latency, calibrated) = self.record_latency_frames();
+                    let (clip_start, skip) = crate::engine::latency::place_take(start, latency);
+                    let sr = self.ctrl.sample_rate;
                     let id = self.project.id();
                     if let Some(t) = self.project.track_mut(tid) {
                         let n = t.clips.len() + 1;
                         t.clips.push(Clip {
                             id,
-                            start: (start as f64 / fpb) as f32,
-                            len: (frames as f64 / fpb) as f32,
+                            start: (clip_start as f64 / fpb) as f32,
+                            len: (frames.saturating_sub(skip).max(1) as f64 / fpb) as f32,
                             name: format!("Take {n}"),
                             muted: false,
                             data: ClipData::Audio {
                                 source,
-                                offset: 0.0,
+                                offset: skip as f64 / sr,
                                 gain_db: 0.0,
                             },
                         });
                         made.push(id);
+                    }
+                    if !calibrated {
+                        uncalibrated = true;
                     }
                 }
                 Err(e) => self.notify(format!("Could not write recording: {e}")),
@@ -998,11 +1072,19 @@ impl App {
             self.history.label("Record");
             self.selected = made.clone();
             self.editor_clip = made.first().copied();
-            self.notify(format!(
-                "Recorded {} take{}",
-                made.len(),
-                if made.len() == 1 { "" } else { "s" }
-            ));
+            if uncalibrated {
+                let (f, _) = self.record_latency_frames();
+                self.notify(format!(
+                    "Recorded. Timing used the estimated latency ({:.1} ms); calibrate in Audio & MIDI settings for sample-accurate takes",
+                    f as f64 / self.ctrl.sample_rate * 1000.0
+                ));
+            } else {
+                self.notify(format!(
+                    "Recorded {} take{}",
+                    made.len(),
+                    if made.len() == 1 { "" } else { "s" }
+                ));
+            }
         }
         let lost = self.ctrl.shared.input_overruns.swap(0, Relaxed);
         if lost > 0 {

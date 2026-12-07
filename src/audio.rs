@@ -83,6 +83,9 @@ pub struct Audio {
     pub sample_rate: u32,
     pub choice: DeviceChoice,
     pub telemetry: Option<Arc<Telemetry>>,
+    /// Software buffering Soniclaw's duplex bridge adds (frames). A lower bound
+    /// on the round trip, used until the latency is calibrated.
+    pub bridge_prefill: usize,
 }
 
 impl Default for Audio {
@@ -108,6 +111,7 @@ impl Audio {
                 ..Default::default()
             },
             telemetry: None,
+            bridge_prefill: 0,
         }
     }
 
@@ -239,6 +243,7 @@ impl Audio {
             host.output_name,
             rate
         );
+        self.bridge_prefill = host.bridge_prefill_frames;
         self.host = Some(Host::Duplex(host));
         self.ui = NoteSink::Live(ui_tx);
         *self.midi.lock().unwrap_or_else(|e| e.into_inner()) = NoteSink::Live(midi_tx);
