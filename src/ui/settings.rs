@@ -1,0 +1,82 @@
+//! App preferences, stored in `~/.cadence/settings.json`.
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub output: Option<String>,
+    pub input: Option<String>,
+    pub mono_input: bool,
+    pub sample_rate: u32,
+    pub midi: Option<String>,
+    pub palette: String,
+    pub skin: String,
+    pub recent: Vec<String>,
+    pub last_project: Option<String>,
+    pub window: Option<[f32; 2]>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            output: None,
+            input: None,
+            mono_input: false,
+            sample_rate: 48_000,
+            midi: None,
+            palette: "slate".into(),
+            skin: "skeuomorphic".into(),
+            recent: Vec::new(),
+            last_project: None,
+            window: None,
+        }
+    }
+}
+
+/// `~/.cadence`
+pub fn home() -> PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".cadence")
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        std::fs::read_to_string(home().join("settings.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+    pub fn save(&self) {
+        let dir = home();
+        if std::fs::create_dir_all(&dir).is_ok() {
+            if let Ok(s) = serde_json::to_string_pretty(self) {
+                let _ = std::fs::write(dir.join("settings.json"), s);
+            }
+        }
+    }
+    pub fn add_recent(&mut self, path: &str) {
+        self.recent.retain(|p| p != path);
+        self.recent.insert(0, path.to_string());
+        self.recent.truncate(8);
+        self.last_project = Some(path.to_string());
+    }
+    pub fn theme(&self) -> crug::Theme {
+        let palette = match self.palette.as_str() {
+            "graphite" => crug::Palette::graphite(),
+            "amber" => crug::Palette::amber(),
+            "daylight" => crug::Palette::daylight(),
+            _ => crug::Palette::slate(),
+        };
+        let t = if self.skin == "flat" {
+            crug::Theme::flat()
+        } else {
+            crug::Theme::skeuomorphic()
+        };
+        t.with_palette(palette)
+    }
+}

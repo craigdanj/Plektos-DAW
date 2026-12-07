@@ -1,0 +1,4 @@
+target/
+*.wav
+!docs/*.wav
+.DS_Store
